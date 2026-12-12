@@ -6,92 +6,103 @@ on:
       - main
     paths:
       - "webapps/**"
-  # Commented as webapps would be deployed without approval
-  # pull_request:
-  #   branches:
-  #     - main
-  #   paths:
-  #     - "webapps/**"
   workflow_dispatch:
+    inputs:
+      webapp:
+        description: "Optional specific webapp to deploy (leave empty to detect from last commit)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - nginx
+          - admin
+          - template
+          - fullstackproject
+          - main
+          - portfolio
+          - statify
+
+# Prevent overlapping workflow runs from racing on the Raspberry Pi
+concurrency:
+  group: deploy-webapps
+  cancel-in-progress: false
 
 jobs:
   detect-changes:
     runs-on: ubuntu-latest
     outputs:
-      changed_webapps: ${{ steps.set-outputs.outputs.changed_webapps || '[]' }}
+      changed_webapps: ${{ steps.set-outputs.outputs.changed_webapps }}
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Fetch changed webapps
-        id: changed-webapps
-        uses: tj-actions/changed-files@v44
+      - uses: actions/checkout@v4
         with:
-          files: |
-            webapps/nginx/**
-            webapps/admin/**
-            webapps/template/**
-            webapps/fullstackproject/**
-            webapps/main/**
-            webapps/portfolio/**
-            webapps/statify/**
+          fetch-depth: 0
 
-      - name: Track changed webapps in json array
+      - name: Detect changed webapps
         id: set-outputs
+        env:
+          MANUAL_WEBAPP: ${{ inputs.webapp }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
+          set -euo pipefail
+
+          if [[ -n "$MANUAL_WEBAPP" ]]; then
+            json_changed=$(jq -nc '$ARGS.positional' --args "$MANUAL_WEBAPP")
+            echo "changed_webapps=$json_changed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
+            BASE="HEAD~1"
+          else
+            BASE="$BEFORE"
+          fi
+
           changed=()
+          for app in nginx admin template fullstackproject main portfolio statify; do
+            if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- "webapps/$app/")" ]]; then
+              changed+=("$app")
+            fi
+          done
 
-          # change detection
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/nginx/)" ]]; then
-            changed+=("nginx")
+          # Redeploy nginx if root webapps/docker-compose.yml changed
+          if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- webapps/docker-compose.yml)" ]]; then
+            if [[ ! " ${changed[*]} " =~ " nginx " ]]; then
+              changed+=("nginx")
+            fi
           fi
 
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/fullstackproject/)" ]]; then
-            changed+=("fullstackproject")
+          if (( ${#changed[@]} > 0 )); then
+            json_changed=$(jq -nc '$ARGS.positional' --args "${changed[@]}")
+          else
+            json_changed='[]'
           fi
-
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/main/)" ]]; then
-            changed+=("main")
-          fi
-
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/template/)" ]]; then
-            changed+=("template")
-          fi
-
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/portfolio/)" ]]; then
-            changed+=("portfolio")
-          fi
-
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/statify/)" ]]; then
-            changed+=("statify")
-          fi
-
-          if [[ -n "$(git diff --name-only HEAD^ HEAD -- webapps/admin/)" ]]; then
-            changed+=("admin")
-          fi
-
-          # convert to JSON
-          json_changed=$(jq -nc '$ARGS.positional' --args "${changed[@]}")
-          echo "changed_webapps=$json_changed" >> $GITHUB_OUTPUT
+          echo "changed_webapps=$json_changed" >> "$GITHUB_OUTPUT"
 
   build-and-deploy:
     needs: detect-changes
-    if: ${{ fromJson(needs.detect-changes.outputs.changed_webapps) != '[]' }}
+    if: needs.detect-changes.outputs.changed_webapps != '[]'
     runs-on: ubuntu-latest
     strategy:
+      # Run deploys sequentially on the single Raspberry Pi to avoid resource contention and docker prune races
+      max-parallel: 1
+      fail-fast: false
       matrix:
         webapp: ${{ fromJson(needs.detect-changes.outputs.changed_webapps) }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Install cloudflared and setup SSH config
         run: |
-          curl -L --output cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          set -euo pipefail
+          curl -fsSL --output cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
           sudo dpkg -i cloudflared.deb
-          
+
           mkdir -p ~/.ssh
-          echo "${{ secrets.PI_KEY }}" > ~/.ssh/id_ed25519
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.PI_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          
+
           cat <<EOF > ~/.ssh/config
           Host pi-deploy ssh.patrickdd.com
             HostName ssh.patrickdd.com
@@ -101,10 +112,9 @@ jobs:
             UserKnownHostsFile /dev/null
             ProxyCommand cloudflared access ssh --hostname %h --service-token-id ${{ secrets.CF_CLIENT_ID }} --service-token-secret ${{ secrets.CF_CLIENT_SECRET }}
           EOF
+          chmod 600 ~/.ssh/config
 
-      - name: Make deploy script executable
-        run: chmod +x webapps/${{ matrix.webapp }}/deploy.sh
-
-      - name: Run deploy script (build, save, upload, load, start)
+      - name: Deploy ${{ matrix.webapp }}
         run: |
-          webapps/${{ matrix.webapp }}/deploy.sh ${{ secrets.PI_USER }} 22 ${{ secrets.PI_HOST }}
+          chmod +x webapps/deploy.sh
+          webapps/deploy.sh "${{ secrets.PI_USER }}" 22 "${{ matrix.webapp }}"
