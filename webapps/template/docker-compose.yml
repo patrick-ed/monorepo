@@ -1,7 +1,7 @@
 services:
   template-frontend:
     build: ./frontend
-    image: template-frontend:latest
+    image: ghcr.io/patrick-ed/monorepo/template-frontend:latest
     container_name: template-frontend
     restart: unless-stopped
     networks:
@@ -11,7 +11,7 @@ services:
 
   template-backend:
     build: ./backend
-    image: template-backend:latest
+    image: ghcr.io/patrick-ed/monorepo/template-backend:latest
     container_name: template-backend
     restart: unless-stopped
     environment:

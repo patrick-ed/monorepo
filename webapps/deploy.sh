@@ -50,12 +50,31 @@ if [ "$APP_NAME" = "nginx" ]; then
     echo "[server] Deployment complete for $APP_NAME"
 EOF
 else
-  echo "Building and updating containers for $APP_NAME on Raspberry Pi..."
-  ssh $SSH_OPTS pi-deploy <<EOF
-    set -euo pipefail
-    cd "$REMOTE_DIR"
-    docker compose up -d --build --remove-orphans
-    docker image prune -f
-    echo "[server] Deployment complete for $APP_NAME"
+  if [ -n "${GHCR_USER:-}" ] && [ -n "${GHCR_TOKEN:-}" ]; then
+    echo "Logging into ghcr.io on Raspberry Pi..."
+    printf '%s\n' "$GHCR_TOKEN" | ssh $SSH_OPTS pi-deploy "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+  fi
+
+  if [ "$APP_NAME" = "statify" ]; then
+    echo "Pulling statify-backend and building statify-frontend on Raspberry Pi..."
+    ssh $SSH_OPTS pi-deploy <<EOF
+      set -euo pipefail
+      cd "$REMOTE_DIR"
+      docker compose pull statify-backend
+      DOCKER_BUILDKIT=1 docker compose build statify-frontend
+      docker compose up -d --no-build --remove-orphans
+      docker image prune -f
+      echo "[server] Deployment complete for $APP_NAME"
 EOF
+  else
+    echo "Pulling pre-built images and updating containers for $APP_NAME on Raspberry Pi..."
+    ssh $SSH_OPTS pi-deploy <<EOF
+      set -euo pipefail
+      cd "$REMOTE_DIR"
+      docker compose pull
+      docker compose up -d --no-build --remove-orphans
+      docker image prune -f
+      echo "[server] Deployment complete for $APP_NAME"
+EOF
+  fi
 fi

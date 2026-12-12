@@ -11,7 +11,7 @@ services:
 
   statify-backend:
     build: ./backend
-    image: statify-backend:latest
+    image: ghcr.io/patrick-ed/monorepo/statify-backend:latest
     container_name: statify-backend
     restart: unless-stopped
     environment:

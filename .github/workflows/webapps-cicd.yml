@@ -27,11 +27,16 @@ concurrency:
   group: deploy-webapps
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   detect-changes:
     runs-on: ubuntu-latest
     outputs:
       changed_webapps: ${{ steps.set-outputs.outputs.changed_webapps }}
+      build_targets: ${{ steps.set-outputs.outputs.build_targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,29 +51,27 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ -n "$MANUAL_WEBAPP" ]]; then
-            json_changed=$(jq -nc '$ARGS.positional' --args "$MANUAL_WEBAPP")
-            echo "changed_webapps=$json_changed" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
-            BASE="HEAD~1"
-          else
-            BASE="$BEFORE"
-          fi
-
           changed=()
-          for app in nginx admin template fullstackproject main portfolio statify; do
-            if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- "webapps/$app/")" ]]; then
-              changed+=("$app")
+          if [[ -n "$MANUAL_WEBAPP" ]]; then
+            changed+=("$MANUAL_WEBAPP")
+          else
+            if [[ -z "$BEFORE" || "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
+              BASE="HEAD~1"
+            else
+              BASE="$BEFORE"
             fi
-          done
 
-          # Redeploy nginx if root webapps/docker-compose.yml changed
-          if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- webapps/docker-compose.yml)" ]]; then
-            if [[ ! " ${changed[*]} " =~ " nginx " ]]; then
-              changed+=("nginx")
+            for app in nginx admin template fullstackproject main portfolio statify; do
+              if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- "webapps/$app/")" ]]; then
+                changed+=("$app")
+              fi
+            done
+
+            # Redeploy nginx if root webapps/docker-compose.yml changed
+            if [[ -n "$(git diff --name-only "$BASE" "$AFTER" -- webapps/docker-compose.yml)" ]]; then
+              if [[ ! " ${changed[*]} " =~ " nginx " ]]; then
+                changed+=("nginx")
+              fi
             fi
           fi
 
@@ -77,11 +80,83 @@ jobs:
           else
             json_changed='[]'
           fi
+
+          # Map changed webapps to GHCR ARM64 build targets (statify-frontend stays built on Pi for server-only environment.ts)
+          targets='[]'
+          add_target() {
+            targets=$(jq -c --arg context "$1" --arg image "$2" '. + [{"context": $context, "image": $image}]' <<< "$targets")
+          }
+
+          if (( ${#changed[@]} > 0 )); then
+            for app in "${changed[@]}"; do
+              case "$app" in
+                admin)
+                  add_target "webapps/admin/frontend" "admin-frontend"
+                  add_target "webapps/admin/backend" "admin-backend"
+                  ;;
+                fullstackproject)
+                  add_target "webapps/fullstackproject/frontend" "fsp-frontend"
+                  add_target "webapps/fullstackproject/backend" "fsp-backend"
+                  ;;
+                main)
+                  add_target "webapps/main/frontend" "main-frontend"
+                  ;;
+                portfolio)
+                  add_target "webapps/portfolio/frontend" "portfolio-frontend"
+                  add_target "webapps/portfolio/backend" "portfolio-backend"
+                  ;;
+                statify)
+                  add_target "webapps/statify/backend" "statify-backend"
+                  ;;
+                template)
+                  add_target "webapps/template/frontend" "template-frontend"
+                  add_target "webapps/template/backend" "template-backend"
+                  ;;
+              esac
+            done
+          fi
+
           echo "changed_webapps=$json_changed" >> "$GITHUB_OUTPUT"
+          echo "build_targets=$targets" >> "$GITHUB_OUTPUT"
+
+  build-images:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.build_targets != '[]'
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.detect-changes.outputs.build_targets) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.target.image }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.target.context }}
+          file: ${{ matrix.target.context }}/dockerfile
+          push: true
+          tags: |
+            ghcr.io/patrick-ed/monorepo/${{ matrix.target.image }}:latest
+            ghcr.io/patrick-ed/monorepo/${{ matrix.target.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.target.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target.image }}
 
   build-and-deploy:
-    needs: detect-changes
-    if: needs.detect-changes.outputs.changed_webapps != '[]'
+    needs: [detect-changes, build-images]
+    if: >-
+      always() && !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      (needs.build-images.result == 'success' || needs.build-images.result == 'skipped') &&
+      needs.detect-changes.outputs.changed_webapps != '[]'
     runs-on: ubuntu-latest
     strategy:
       # Run deploys sequentially on the single Raspberry Pi to avoid resource contention and docker prune races
@@ -115,6 +190,9 @@ jobs:
           chmod 600 ~/.ssh/config
 
       - name: Deploy ${{ matrix.webapp }}
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x webapps/deploy.sh
           webapps/deploy.sh "${{ secrets.PI_USER }}" 22 "${{ matrix.webapp }}"
