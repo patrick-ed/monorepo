@@ -150,7 +150,7 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target.image }}
 
-  build-and-deploy:
+  deploy:
     needs: [detect-changes, build-images]
     if: >-
       always() && !cancelled() &&
@@ -158,12 +158,6 @@ jobs:
       (needs.build-images.result == 'success' || needs.build-images.result == 'skipped') &&
       needs.detect-changes.outputs.changed_webapps != '[]'
     runs-on: ubuntu-latest
-    strategy:
-      # Run deploys sequentially on the single Raspberry Pi to avoid resource contention and docker prune races
-      max-parallel: 1
-      fail-fast: false
-      matrix:
-        webapp: ${{ fromJson(needs.detect-changes.outputs.changed_webapps) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -189,10 +183,26 @@ jobs:
           EOF
           chmod 600 ~/.ssh/config
 
-      - name: Deploy ${{ matrix.webapp }}
+      - name: Deploy changed webapps
         env:
+          CHANGED_WEBAPPS: ${{ needs.detect-changes.outputs.changed_webapps }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           chmod +x webapps/deploy.sh
-          webapps/deploy.sh "${{ secrets.PI_USER }}" 22 "${{ matrix.webapp }}"
+
+          failed=()
+          for app in $(jq -r '.[]' <<< "$CHANGED_WEBAPPS"); do
+            echo "::group::Deploying $app"
+            if ! webapps/deploy.sh "${{ secrets.PI_USER }}" 22 "$app"; then
+              echo "::error::Deployment failed for $app"
+              failed+=("$app")
+            fi
+            echo "::endgroup::"
+          done
+
+          if (( ${#failed[@]} > 0 )); then
+            echo "Failed deployments: ${failed[*]}" >&2
+            exit 1
+          fi
