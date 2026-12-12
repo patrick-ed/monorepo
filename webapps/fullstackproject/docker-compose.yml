@@ -1,7 +1,7 @@
 services:
   fsp-frontend:
     build: ./frontend
-    image: fsp-frontend:latest
+    image: ghcr.io/patrick-ed/monorepo/fsp-frontend:latest
     container_name: fsp-frontend
     restart: unless-stopped
     networks:
@@ -11,7 +11,7 @@ services:
 
   fsp-backend:
     build: ./backend
-    image: fsp-backend:latest
+    image: ghcr.io/patrick-ed/monorepo/fsp-backend:latest
     container_name: fsp-backend
     restart: unless-stopped
     environment:

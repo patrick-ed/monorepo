@@ -1,7 +1,7 @@
 services:
   main-frontend:
     build: ./frontend
-    image: main-frontend:latest
+    image: ghcr.io/patrick-ed/monorepo/main-frontend:latest
     container_name: main-frontend
     restart: unless-stopped
     networks:

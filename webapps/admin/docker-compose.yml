@@ -1,7 +1,7 @@
 services:
   admin-frontend:
     build: ./frontend
-    image: admin-frontend:latest
+    image: ghcr.io/patrick-ed/monorepo/admin-frontend:latest
     container_name: admin-frontend
     restart: unless-stopped
     networks:
@@ -11,7 +11,7 @@ services:
 
   admin-backend:
     build: ./backend
-    image: admin-backend:latest
+    image: ghcr.io/patrick-ed/monorepo/admin-backend:latest
     container_name: admin-backend
     restart: unless-stopped
     environment:
