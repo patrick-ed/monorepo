@@ -23,7 +23,8 @@ echo "Ensuring remote directory exists: $REMOTE_DIR"
 ssh $SSH_OPTS pi-deploy "mkdir -p '$REMOTE_DIR'"
 
 echo "Syncing $APP_NAME files to Raspberry Pi..."
-rsync -az --delete \
+# Use checksum comparison (-c) instead of mtime (-a/-t) so fresh CI checkout timestamps don't bust Docker's build cache
+rsync -rlzc --delete \
   --exclude='.env' \
   --exclude='backend/.env' \
   --exclude='frontend/.env' \
@@ -34,7 +35,7 @@ rsync -az --delete \
 
 if [ "$APP_NAME" = "nginx" ]; then
   # Also sync the root webapps/docker-compose.yml that defines nginx-proxy
-  rsync -az \
+  rsync -rlzc \
     -e "ssh $SSH_OPTS" \
     "webapps/docker-compose.yml" "pi-deploy:/home/$USER/monorepo/webapps/docker-compose.yml"
 
