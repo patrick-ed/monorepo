@@ -29,6 +29,7 @@ dependencies {
 
     implementation("com.github.vladimir-bukhtoyarov:bucket4j-core:7.6.0")
     implementation("org.springframework.boot:spring-boot-starter-cache")
+    implementation("com.github.ben-manes.caffeine:caffeine")
 
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
