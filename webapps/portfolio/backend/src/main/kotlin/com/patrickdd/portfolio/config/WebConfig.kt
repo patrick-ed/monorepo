@@ -13,7 +13,7 @@ class WebConfig {
         return object : WebMvcConfigurer{
             override fun addCorsMappings(registry: CorsRegistry) {
                 registry.addMapping("/api/v1/**")
-                    .allowedOrigins(
+                    .allowedOriginPatterns(
                         "https://*.patrickdd.com",
                         "https://patrickdd.com",
                         "http://localhost:4200"
