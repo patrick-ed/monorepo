@@ -1,6 +1,6 @@
 package com.patrickdd.portfolio.service
 
-import com.patrickdd.portfolio.model.PingStats
+import com.patrickdd.portfolio.dto.PingStatsDto
 import com.patrickdd.portfolio.repository.PingStatsRepository
 import jakarta.transaction.Transactional
 import org.springframework.stereotype.Service
@@ -14,15 +14,15 @@ class PingService(private val pingStatsRepository: PingStatsRepository) {
 
   @Transactional
   fun recordPing() {
-    val now = Instant.now()
-    val updated = pingStatsRepository.incrementClicksByIdentifier(TOTAL_PINGS, now)
-    if (updated == 0) {
-      pingStatsRepository.save(PingStats(identifier = TOTAL_PINGS, clicks = 1, lastPing = now))
-    }
+    pingStatsRepository.incrementClicksByIdentifier(TOTAL_PINGS, Instant.now())
   }
 
-  fun getPingStats(): PingStats {
-    return pingStatsRepository.findByIdentifier(TOTAL_PINGS)
-        ?: PingStats(identifier = TOTAL_PINGS, clicks = 0, lastPing = null)
+  fun getPingStats(): PingStatsDto {
+    val stats = pingStatsRepository.findByIdentifier(TOTAL_PINGS)
+    return PingStatsDto(
+        identifier = stats?.identifier ?: TOTAL_PINGS,
+        clicks = stats?.clicks ?: 0,
+        lastPing = stats?.lastPing
+    )
   }
 }

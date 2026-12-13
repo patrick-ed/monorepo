@@ -1,6 +1,6 @@
 package com.patrickdd.portfolio.controller
 
-import com.patrickdd.portfolio.model.PingStats
+import com.patrickdd.portfolio.dto.PingStatsDto
 import com.patrickdd.portfolio.service.PingService
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -19,7 +19,7 @@ class PingController(
   }
 
   @GetMapping("/stats")
-  fun pingStats(): PingStats {
+  fun pingStats(): PingStatsDto {
     return pingService.getPingStats()
   }
 
