@@ -13,6 +13,14 @@ interface PingStatsRepository : JpaRepository<PingStats, Long> {
   fun findByIdentifier(identifier: String): PingStats?
 
   @Modifying
-  @Query("UPDATE PingStats p SET p.clicks = p.clicks + 1, p.lastPing = :lastPing WHERE p.identifier = :identifier")
-  fun incrementClicksByIdentifier(identifier: String, lastPing: Instant): Int
+  @Query(
+      value = """
+          INSERT INTO ping_stats (identifier, clicks, last_ping)
+          VALUES (:identifier, 1, :lastPing)
+          ON CONFLICT (identifier)
+          DO UPDATE SET clicks = ping_stats.clicks + 1, last_ping = EXCLUDED.last_ping
+      """,
+      nativeQuery = true
+  )
+  fun incrementClicksByIdentifier(identifier: String, lastPing: Instant)
 }

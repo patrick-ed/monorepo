@@ -1,6 +1,6 @@
 package com.patrickdd.portfolio.controller
 
-import com.patrickdd.portfolio.model.PingStats
+import com.patrickdd.portfolio.dto.PingStatsDto
 import com.patrickdd.portfolio.service.PingService
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
@@ -40,11 +40,12 @@ class PingControllerTest {
     @Test
     fun pingStatsShouldReturnPingStatistics() {
         val now = Instant.now()
-        val pingStats = PingStats(identifier = "total_pings", clicks = 10, lastPing = now)
+        val pingStats = PingStatsDto(identifier = "total_pings", clicks = 10, lastPing = now)
         whenever(pingService.getPingStats()).thenReturn(pingStats)
 
         mockMvc.perform(get("/api/v1/ping/stats"))
             .andExpect(status().isOk)
+            .andExpect(jsonPath("$.id").doesNotExist())
             .andExpect(jsonPath("$.identifier").value("total_pings"))
             .andExpect(jsonPath("$.clicks").value(10))
             .andExpect(jsonPath("$.lastPing").value(now.toString()))
