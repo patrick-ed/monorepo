@@ -1,7 +1,6 @@
 package com.patrickdd.portfolio.controller
 
 import com.patrickdd.portfolio.model.PingStats
-import com.patrickdd.portfolio.repository.PingStatsRepository
 import com.patrickdd.portfolio.service.PingService
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
@@ -23,9 +22,6 @@ class PingControllerTest {
     class ControllerTestConfig {
         @Bean
         fun pingService(): PingService = Mockito.mock(PingService::class.java)
-
-        @Bean
-        fun pingStatsRepository(): PingStatsRepository = Mockito.mock(PingStatsRepository::class.java)
     }
 
     @Autowired
@@ -33,9 +29,6 @@ class PingControllerTest {
 
     @Autowired
     private lateinit var pingService: PingService
-
-    @Autowired
-    private lateinit var pingStatsRepository: PingStatsRepository
 
     @Test
     fun pingShouldReturnPong() {
@@ -48,7 +41,7 @@ class PingControllerTest {
     fun pingStatsShouldReturnPingStatistics() {
         val now = Instant.now()
         val pingStats = PingStats(identifier = "total_pings", clicks = 10, lastPing = now)
-        whenever(pingStatsRepository.findAll()).thenReturn(listOf(pingStats))
+        whenever(pingService.getPingStats()).thenReturn(pingStats)
 
         mockMvc.perform(get("/api/v1/ping/stats"))
             .andExpect(status().isOk)
