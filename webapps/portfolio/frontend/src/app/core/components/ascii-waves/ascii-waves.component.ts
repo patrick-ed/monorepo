@@ -3,16 +3,38 @@ import {
   AfterViewInit,
   Component,
   ElementRef,
+  EventEmitter,
   Inject,
   Input,
   NgZone,
   OnChanges,
   OnDestroy,
+  Output,
   PLATFORM_ID,
   SimpleChanges,
   ViewChild,
 } from '@angular/core';
 import { Theme } from '../../enums/theme.enum';
+
+export interface WaveSettings {
+  c2: number;
+  damping: number;
+  viscosity: number;
+  wakeRadius: number;
+  clickStrength: number;
+  ambientBreath: number;
+  cellW: number;
+}
+
+export const DEFAULT_WAVE_SETTINGS: WaveSettings = {
+  c2: 0.085,
+  damping: 0.989,
+  viscosity: 0.008,
+  wakeRadius: 5.2,
+  clickStrength: 0.85,
+  ambientBreath: 0.025,
+  cellW: 7,
+};
 
 interface PaletteStop {
   t: number;
@@ -72,6 +94,9 @@ const LIGHT_PALETTE = buildPalette([
 })
 export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() theme: Theme = Theme.Dark;
+  @Input() settings: WaveSettings = DEFAULT_WAVE_SETTINGS;
+  @Output() fpsChange = new EventEmitter<number>();
+
   @ViewChild('waveCanvas', { static: true })
   private canvasRef!: ElementRef<HTMLCanvasElement>;
 
@@ -80,30 +105,18 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   private reducedMotionQuery: MediaQueryList | null = null;
   private reducedMotion = false;
 
-  // High-resolution grid with off-screen absorbing sponge padding
-  private readonly CELL_W = 7;
-  private readonly CELL_H = 11;
+  // Off-screen absorbing sponge padding
   private readonly PAD = 14;
 
-  // Fixed 60Hz physics timestep
-  private readonly STEP_MS = 1000 / 60;
-  private readonly MAX_DT_MS = 50;
-  private readonly MAX_SUBSTEPS = 3;
-
   // Offscreen glyph sprite atlas (11 glyphs x 32 quantized shades)
-  private readonly ATLAS_TILE_W = 10;
-  private readonly ATLAS_TILE_H = 14;
   private atlasCanvas: HTMLCanvasElement | null = null;
   private atlasLight: boolean | null = null;
   private atlasDpr = 0;
+  private atlasFontPx = 0;
   private atlasTileW = 0;
   private atlasTileH = 0;
 
   private dpr = 1;
-  private lastFrameTime = 0;
-  private accumulator = 0;
-  private needsRender = true;
-
   private cols = 0;
   private rows = 0;
   private simCols = 0;
@@ -114,6 +127,10 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   private sponge = new Float32Array(0);
 
   private time = 0;
+  private fpsFrames = 0;
+  private fpsWindowStart = 0;
+  private lastEmittedFps = -1;
+
   private readonly pointer = {
     active: false,
     down: false,
@@ -163,9 +180,20 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['theme'] && !changes['theme'].firstChange && this.ctx) {
+    if (!this.ctx) return;
+
+    if (changes['theme'] && !changes['theme'].firstChange) {
       this.ensureAtlas();
-      this.needsRender = true;
+      if (this.reducedMotion) {
+        this.render();
+      }
+    }
+
+    if (changes['settings'] && !changes['settings'].firstChange) {
+      const prevSettings = changes['settings'].previousValue as WaveSettings | undefined;
+      if (!prevSettings || prevSettings.cellW !== this.settings.cellW) {
+        this.resize();
+      }
       if (this.reducedMotion) {
         this.render();
       }
@@ -196,12 +224,24 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     return this.theme === Theme.Light;
   }
 
+  private get cellW(): number {
+    return Math.max(6, Math.min(14, Math.round(this.settings.cellW || 7)));
+  }
+
+  private get cellH(): number {
+    return Math.round(this.cellW * (11 / 7));
+  }
+
+  private get fontPx(): number {
+    return Math.max(9, Math.round(this.cellW * (10 / 7)));
+  }
+
   private startLoop(): void {
     if (this.rafId !== null || this.reducedMotion || document.hidden) {
       return;
     }
-    this.lastFrameTime = 0;
-    this.accumulator = 0;
+    this.fpsFrames = 0;
+    this.fpsWindowStart = 0;
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -210,8 +250,6 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.lastFrameTime = 0;
-    this.accumulator = 0;
   }
 
   private readonly loop = (now: number): void => {
@@ -220,27 +258,23 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       return;
     }
 
-    if (this.lastFrameTime === 0) {
-      this.lastFrameTime = now;
+    if (this.fpsWindowStart === 0) {
+      this.fpsWindowStart = now;
+    }
+    this.fpsFrames++;
+    const elapsed = now - this.fpsWindowStart;
+    if (elapsed >= 500) {
+      const fps = Math.round((this.fpsFrames * 1000) / elapsed);
+      this.fpsFrames = 0;
+      this.fpsWindowStart = now;
+      if (fps !== this.lastEmittedFps && this.fpsChange.observed) {
+        this.lastEmittedFps = fps;
+        this.ngZone.run(() => this.fpsChange.emit(fps));
+      }
     }
 
-    const dt = Math.min(this.MAX_DT_MS, Math.max(0, now - this.lastFrameTime));
-    this.lastFrameTime = now;
-    this.accumulator += dt;
-
-    let substeps = 0;
-    while (this.accumulator >= this.STEP_MS && substeps < this.MAX_SUBSTEPS) {
-      this.step();
-      this.accumulator -= this.STEP_MS;
-      substeps++;
-    }
-    if (substeps === this.MAX_SUBSTEPS && this.accumulator >= this.STEP_MS) {
-      this.accumulator = 0;
-    }
-
-    if (substeps > 0 || this.needsRender) {
-      this.render();
-    }
+    this.step();
+    this.render();
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -268,13 +302,14 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.next.fill(0);
       this.render();
     } else {
-      this.needsRender = true;
       this.startLoop();
     }
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (this.reducedMotion) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.settings-panel')) return;
     const { gx, gy } = this.toGrid(e.clientX, e.clientY);
     if (!this.pointer.active) {
       this.pointer.active = true;
@@ -288,7 +323,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (this.reducedMotion) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a')) return;
+    if (target?.closest('button, a, input, label, .settings-panel')) return;
     const { gx, gy } = this.toGrid(e.clientX, e.clientY);
     this.pointer.active = true;
     this.pointer.down = true;
@@ -296,8 +331,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.pointer.y = gy;
     this.pointer.px = gx;
     this.pointer.py = gy;
-    this.disturb(gx, gy, 7.8, 0.85);
-    this.needsRender = true;
+    this.disturb(gx, gy, this.settings.wakeRadius * 1.5, this.settings.clickStrength);
   };
 
   private readonly onPointerUp = (): void => {
@@ -318,14 +352,22 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private ensureAtlas(): void {
     const isLight = this.isLight;
-    if (!this.atlasCanvas || this.atlasLight !== isLight || this.atlasDpr !== this.dpr) {
-      this.buildAtlas(isLight, this.dpr);
+    const fontPx = this.fontPx;
+    if (
+      !this.atlasCanvas ||
+      this.atlasLight !== isLight ||
+      this.atlasDpr !== this.dpr ||
+      this.atlasFontPx !== fontPx
+    ) {
+      this.buildAtlas(isLight, this.dpr, fontPx);
     }
   }
 
-  private buildAtlas(isLight: boolean, dpr: number): void {
-    const tileW = Math.ceil(this.ATLAS_TILE_W * dpr);
-    const tileH = Math.ceil(this.ATLAS_TILE_H * dpr);
+  private buildAtlas(isLight: boolean, dpr: number, fontPx: number): void {
+    const tileCssW = Math.max(10, Math.ceil(fontPx * 1.0));
+    const tileCssH = Math.max(14, Math.ceil(fontPx * 1.4));
+    const tileW = Math.ceil(tileCssW * dpr);
+    const tileH = Math.ceil(tileCssH * dpr);
 
     if (!this.atlasCanvas) {
       this.atlasCanvas = document.createElement('canvas');
@@ -340,27 +382,27 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
 
     atlasCtx.clearRect(0, 0, this.atlasCanvas.width, this.atlasCanvas.height);
     atlasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    atlasCtx.font =
-      '500 10px "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    atlasCtx.font = `500 ${fontPx}px "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
     atlasCtx.textAlign = 'center';
     atlasCtx.textBaseline = 'middle';
 
     const palette = isLight ? LIGHT_PALETTE : DARK_PALETTE;
-    const tileCssW = tileW / dpr;
-    const tileCssH = tileH / dpr;
+    const drawCssW = tileW / dpr;
+    const drawCssH = tileH / dpr;
 
     for (let s = 0; s < SHADE_LEVELS; s++) {
       const palIdx = Math.round((s / (SHADE_LEVELS - 1)) * 255);
       atlasCtx.fillStyle = palette[palIdx];
-      const cy = (s + 0.5) * tileCssH;
+      const cy = (s + 0.5) * drawCssH;
       for (let c = 1; c < RAMP_LEN; c++) {
-        const cx = (c + 0.5) * tileCssW;
+        const cx = (c + 0.5) * drawCssW;
         atlasCtx.fillText(RAMP[c], cx, cy);
       }
     }
 
     this.atlasLight = isLight;
     this.atlasDpr = dpr;
+    this.atlasFontPx = fontPx;
     this.atlasTileW = tileW;
     this.atlasTileH = tileH;
   }
@@ -368,17 +410,16 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   private resize(): void {
     if (!this.ctx) return;
     const canvas = this.canvasRef.nativeElement;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
     canvas.width = Math.floor(w * this.dpr);
     canvas.height = Math.floor(h * this.dpr);
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ensureAtlas();
-    this.needsRender = true;
 
-    const newCols = Math.max(48, Math.floor(w / this.CELL_W));
-    const newRows = Math.max(28, Math.floor(h / this.CELL_H));
+    const newCols = Math.max(48, Math.floor(w / this.cellW));
+    const newRows = Math.max(28, Math.floor(h / this.cellH));
     if (newCols !== this.cols || newRows !== this.rows) {
       this.cols = newCols;
       this.rows = newRows;
@@ -450,7 +491,8 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
         const steps = Math.min(20, Math.ceil(dist * 1.2));
         const strength =
           Math.min(0.24, 0.06 + speed * 0.018) * (this.pointer.down ? 1.4 : 1.0);
-        const radius = this.pointer.down ? 6.5 : 5.2;
+        const baseRadius = this.settings.wakeRadius;
+        const radius = this.pointer.down ? baseRadius * 1.25 : baseRadius;
 
         for (let s = 1; s <= steps; s++) {
           const t = s / steps;
@@ -462,7 +504,12 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
           );
         }
       } else if (this.pointer.down) {
-        this.disturb(this.pointer.x, this.pointer.y, 6.0, Math.sin(this.time * 3.5) * 0.14);
+        this.disturb(
+          this.pointer.x,
+          this.pointer.y,
+          this.settings.wakeRadius * 1.15,
+          Math.sin(this.time * 3.5) * 0.14
+        );
       }
       this.pointer.px = this.pointer.x;
       this.pointer.py = this.pointer.y;
@@ -471,9 +518,9 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.pointer.vy *= 0.85;
     }
 
-    const c2 = 0.085;
-    const baseDamping = 0.989;
-    const viscosity = 0.008;
+    const c2 = this.settings.c2;
+    const baseDamping = this.settings.damping;
+    const viscosity = this.settings.viscosity;
     const simCols = this.simCols;
     const simRows = this.simRows;
     const curr = this.curr;
@@ -528,8 +575,6 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     const atlas = this.atlasCanvas;
     if (!atlas || this.atlasTileW === 0 || this.atlasTileH === 0) return;
 
-    this.needsRender = false;
-
     const canvas = this.canvasRef.nativeElement;
     const isLight = this.isLight;
 
@@ -551,6 +596,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     const simCols = this.simCols;
     const pad = this.PAD;
     const timePhase = this.time * 0.7;
+    const ambientBreath = this.settings.ambientBreath;
 
     for (let y = 0; y < rows; y++) {
       const rowOff = (y + pad) * simCols;
@@ -561,7 +607,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
         const i = rowOff + (x + pad);
         const nx = x * invCols;
 
-        const breath = Math.sin(nx * 6.0 + nyPhase) * 0.025;
+        const breath = Math.sin(nx * 6.0 + nyPhase) * ambientBreath;
         const waveH = curr[i];
         const hVal = waveH + breath;
 
@@ -582,8 +628,8 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
 
         const shadeIdx = Math.min(SHADE_LEVELS - 1, Math.floor(shade * SHADE_LEVELS));
         const bobY = Math.max(-1.6, Math.min(1.6, -hVal * 1.4)) * dpr;
-        const dx = Math.round((x + 0.5) * cellPxW - halfTileW);
-        const dy = Math.round(py + bobY);
+        const dx = (x + 0.5) * cellPxW - halfTileW;
+        const dy = py + bobY;
 
         ctx.drawImage(
           atlas,
