@@ -45,6 +45,7 @@ function buildPalette(stops: PaletteStop[]): string[] {
 
 const RAMP = ' .,:;-~=+*#';
 const RAMP_LEN = RAMP.length;
+const SHADE_LEVELS = 32;
 
 const DARK_PALETTE = buildPalette([
   { t: 0.0, r: 4, g: 10, b: 22 },
@@ -83,6 +84,25 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   private readonly CELL_W = 7;
   private readonly CELL_H = 11;
   private readonly PAD = 14;
+
+  // Fixed 60Hz physics timestep
+  private readonly STEP_MS = 1000 / 60;
+  private readonly MAX_DT_MS = 50;
+  private readonly MAX_SUBSTEPS = 3;
+
+  // Offscreen glyph sprite atlas (11 glyphs x 32 quantized shades)
+  private readonly ATLAS_TILE_W = 10;
+  private readonly ATLAS_TILE_H = 14;
+  private atlasCanvas: HTMLCanvasElement | null = null;
+  private atlasLight: boolean | null = null;
+  private atlasDpr = 0;
+  private atlasTileW = 0;
+  private atlasTileH = 0;
+
+  private dpr = 1;
+  private lastFrameTime = 0;
+  private accumulator = 0;
+  private needsRender = true;
 
   private cols = 0;
   private rows = 0;
@@ -143,8 +163,12 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['theme'] && !changes['theme'].firstChange && this.ctx && this.reducedMotion) {
-      this.render();
+    if (changes['theme'] && !changes['theme'].firstChange && this.ctx) {
+      this.ensureAtlas();
+      this.needsRender = true;
+      if (this.reducedMotion) {
+        this.render();
+      }
     }
   }
 
@@ -161,6 +185,11 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     document.removeEventListener('pointerleave', this.onPointerLeave);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.reducedMotionQuery?.removeEventListener('change', this.onReducedMotionChange);
+    if (this.atlasCanvas) {
+      this.atlasCanvas.width = 0;
+      this.atlasCanvas.height = 0;
+      this.atlasCanvas = null;
+    }
   }
 
   private get isLight(): boolean {
@@ -171,6 +200,8 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (this.rafId !== null || this.reducedMotion || document.hidden) {
       return;
     }
+    this.lastFrameTime = 0;
+    this.accumulator = 0;
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -179,15 +210,37 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.lastFrameTime = 0;
+    this.accumulator = 0;
   }
 
-  private readonly loop = (): void => {
+  private readonly loop = (now: number): void => {
     this.rafId = null;
     if (this.reducedMotion || document.hidden) {
       return;
     }
-    this.step();
-    this.render();
+
+    if (this.lastFrameTime === 0) {
+      this.lastFrameTime = now;
+    }
+
+    const dt = Math.min(this.MAX_DT_MS, Math.max(0, now - this.lastFrameTime));
+    this.lastFrameTime = now;
+    this.accumulator += dt;
+
+    let substeps = 0;
+    while (this.accumulator >= this.STEP_MS && substeps < this.MAX_SUBSTEPS) {
+      this.step();
+      this.accumulator -= this.STEP_MS;
+      substeps++;
+    }
+    if (substeps === this.MAX_SUBSTEPS && this.accumulator >= this.STEP_MS) {
+      this.accumulator = 0;
+    }
+
+    if (substeps > 0 || this.needsRender) {
+      this.render();
+    }
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -215,6 +268,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
       this.next.fill(0);
       this.render();
     } else {
+      this.needsRender = true;
       this.startLoop();
     }
   };
@@ -243,6 +297,7 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.pointer.px = gx;
     this.pointer.py = gy;
     this.disturb(gx, gy, 7.8, 0.85);
+    this.needsRender = true;
   };
 
   private readonly onPointerUp = (): void => {
@@ -261,15 +316,66 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
     };
   }
 
+  private ensureAtlas(): void {
+    const isLight = this.isLight;
+    if (!this.atlasCanvas || this.atlasLight !== isLight || this.atlasDpr !== this.dpr) {
+      this.buildAtlas(isLight, this.dpr);
+    }
+  }
+
+  private buildAtlas(isLight: boolean, dpr: number): void {
+    const tileW = Math.ceil(this.ATLAS_TILE_W * dpr);
+    const tileH = Math.ceil(this.ATLAS_TILE_H * dpr);
+
+    if (!this.atlasCanvas) {
+      this.atlasCanvas = document.createElement('canvas');
+    }
+    this.atlasCanvas.width = RAMP_LEN * tileW;
+    this.atlasCanvas.height = SHADE_LEVELS * tileH;
+
+    const atlasCtx = this.atlasCanvas.getContext('2d');
+    if (!atlasCtx) {
+      return;
+    }
+
+    atlasCtx.clearRect(0, 0, this.atlasCanvas.width, this.atlasCanvas.height);
+    atlasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    atlasCtx.font =
+      '500 10px "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    atlasCtx.textAlign = 'center';
+    atlasCtx.textBaseline = 'middle';
+
+    const palette = isLight ? LIGHT_PALETTE : DARK_PALETTE;
+    const tileCssW = tileW / dpr;
+    const tileCssH = tileH / dpr;
+
+    for (let s = 0; s < SHADE_LEVELS; s++) {
+      const palIdx = Math.round((s / (SHADE_LEVELS - 1)) * 255);
+      atlasCtx.fillStyle = palette[palIdx];
+      const cy = (s + 0.5) * tileCssH;
+      for (let c = 1; c < RAMP_LEN; c++) {
+        const cx = (c + 0.5) * tileCssW;
+        atlasCtx.fillText(RAMP[c], cx, cy);
+      }
+    }
+
+    this.atlasLight = isLight;
+    this.atlasDpr = dpr;
+    this.atlasTileW = tileW;
+    this.atlasTileH = tileH;
+  }
+
   private resize(): void {
     if (!this.ctx) return;
     const canvas = this.canvasRef.nativeElement;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = Math.floor(w * this.dpr);
+    canvas.height = Math.floor(h * this.dpr);
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ensureAtlas();
+    this.needsRender = true;
 
     const newCols = Math.max(48, Math.floor(w / this.CELL_W));
     const newRows = Math.max(28, Math.floor(h / this.CELL_H));
@@ -416,35 +522,46 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private render(): void {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || this.cols === 0 || this.rows === 0) return;
 
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    this.ensureAtlas();
+    const atlas = this.atlasCanvas;
+    if (!atlas || this.atlasTileW === 0 || this.atlasTileH === 0) return;
+
+    this.needsRender = false;
+
+    const canvas = this.canvasRef.nativeElement;
     const isLight = this.isLight;
 
     ctx.fillStyle = isLight ? '#f2f6fc' : '#030812';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const cellW = w / this.cols;
-    const cellH = h / this.rows;
-    const palette = isLight ? LIGHT_PALETTE : DARK_PALETTE;
+    const dpr = this.dpr;
+    const cols = this.cols;
+    const rows = this.rows;
+    const invCols = 1 / cols;
+    const invRows = 1 / rows;
+    const cellPxW = canvas.width / cols;
+    const cellPxH = canvas.height / rows;
+    const tileW = this.atlasTileW;
+    const tileH = this.atlasTileH;
+    const halfTileW = tileW * 0.5;
+    const halfTileH = tileH * 0.5;
     const curr = this.curr;
     const simCols = this.simCols;
+    const pad = this.PAD;
+    const timePhase = this.time * 0.7;
 
-    ctx.font = '500 10px "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    for (let y = 0; y < rows; y++) {
+      const rowOff = (y + pad) * simCols;
+      const py = (y + 0.5) * cellPxH - halfTileH;
+      const nyPhase = y * invRows * 3.0 - timePhase;
 
-    for (let y = 0; y < this.rows; y++) {
-      const rowOff = (y + this.PAD) * simCols;
-      const py = (y + 0.5) * cellH;
-      const ny = y / this.rows;
+      for (let x = 0; x < cols; x++) {
+        const i = rowOff + (x + pad);
+        const nx = x * invCols;
 
-      for (let x = 0; x < this.cols; x++) {
-        const i = rowOff + (x + this.PAD);
-        const nx = x / this.cols;
-
-        const breath = Math.sin(nx * 6.0 - this.time * 0.7 + ny * 3.0) * 0.025;
+        const breath = Math.sin(nx * 6.0 + nyPhase) * 0.025;
         const waveH = curr[i];
         const hVal = waveH + breath;
 
@@ -463,9 +580,22 @@ export class AsciiWavesComponent implements AfterViewInit, OnChanges, OnDestroy 
         const charIdx = Math.min(RAMP_LEN - 1, Math.floor(shade * RAMP_LEN));
         if (charIdx === 0) continue;
 
-        ctx.fillStyle = palette[Math.min(255, Math.floor(shade * 255))];
-        const bobY = Math.max(-1.6, Math.min(1.6, -hVal * 1.4));
-        ctx.fillText(RAMP[charIdx], (x + 0.5) * cellW, py + bobY);
+        const shadeIdx = Math.min(SHADE_LEVELS - 1, Math.floor(shade * SHADE_LEVELS));
+        const bobY = Math.max(-1.6, Math.min(1.6, -hVal * 1.4)) * dpr;
+        const dx = Math.round((x + 0.5) * cellPxW - halfTileW);
+        const dy = Math.round(py + bobY);
+
+        ctx.drawImage(
+          atlas,
+          charIdx * tileW,
+          shadeIdx * tileH,
+          tileW,
+          tileH,
+          dx,
+          dy,
+          tileW,
+          tileH
+        );
       }
     }
   }
