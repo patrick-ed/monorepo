@@ -1,55 +1,100 @@
-app-card{
+.about-page {
   min-height: 100vh;
   display: flex;
-  justify-content: center;
   align-items: center;
-  font-size: var(--font-m);
-  padding: 0 15vh;
+  justify-content: center;
+  padding: 72px 20px;
+}
+
+.portfolio-window {
+  width: 100%;
+  max-width: 720px;
 }
 
 .about-container {
-  max-width: 80vh;
+  width: 100%;
 }
 
-.about-header{
-    text-align: start;
-    margin-bottom: 2rem;
+.hero {
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: var(--text-primary);
+  }
+
+  .subtitle {
+    margin: 8px 0 0;
+    font-size: 14px;
+    color: var(--text-muted);
+  }
 }
 
+section {
+  margin-top: 32px;
+}
 
-h1{
-  font-size: var(--font-l);
+h2 {
+  margin: 0 0 14px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.about p {
   margin: 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-secondary);
 }
 
-.socials-list{
+.about p + p {
+  margin-top: 16px;
+}
+
+.stack-group + .stack-group {
+  margin-top: 16px;
+}
+
+.stack-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.stack-items {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.socials-list {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--glass-border);
   display: flex;
-  flex: 1;
-  gap: 1rem;
-}
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 12px 20px;
 
-.socials-list > * {
-  flex: 1;
-  font-size: var(--font-s);
-  text-align: center;
-}
+  a {
+    color: var(--text-primary);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    transition: opacity 0.2s ease;
 
-.hero{
-  margin-bottom: var(--padding-l);
-  h1{
-    margin-bottom: 0;
-    color: var(--color-black);
-    font-size: var(--font-xl);
-  }
-  p{
-    margin-top: var(--padding-s);
-    font-size: var(--font-m);
-    color: var(--text-secondary);
+    &:hover {
+      opacity: 0.7;
+    }
   }
 }
 
-.stack-container{
-  p{
-    font-size: var(--font-s);
+@media (max-width: 600px) {
+  .hero h1 {
+    font-size: 24px;
   }
 }
