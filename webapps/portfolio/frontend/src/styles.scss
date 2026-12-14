@@ -1,15 +1,27 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
 :root {
   --primary-colour: #4a90e2;
   --secondary-colour: #50e3c2;
 
-  --background-colour: #ffffff;
+  --background-colour: #f2f6fc;
   --on-background: #f0f0f0;
 
-  --text-primary: #232323;
-  --text-secondary: #666666;
-  --text-muted: #999999;
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-border: rgba(30, 64, 175, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-shadow: rgba(15, 35, 80, 0.08);
 
-  --border-colour: #e0e0e0;
+  --btn-bg: rgba(255, 255, 255, 0.72);
+  --btn-border: rgba(30, 64, 175, 0.22);
+
+  --text-primary: #0f172a;
+  --text-secondary: rgba(30, 41, 59, 0.82);
+  --text-muted: rgba(51, 65, 85, 0.72);
+
+  --border-colour: rgba(30, 64, 175, 0.16);
   --font-xl: 1.75rem;
   --font-l: 1.25rem;
   --font-m: 1rem;
@@ -19,7 +31,7 @@
   --padding-m: 0.75rem;
   --padding-l: 1.5rem;
 
-  --font-families: "Roboto Mono", monospace;
+  --font-families: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
   -webkit-font-smoothing: antialiased;
   line-height: 1.5;
@@ -29,42 +41,55 @@
   --primary-colour: #4a90e2;
   --secondary-colour: #50e3c2;
 
-  --background-colour: #121212;
-  --on-background: #000;
+  --background-colour: #030812;
+  --on-background: #060c18;
 
-  --text-primary: #f0f0f0;
-  --text-secondary: #b0b0b0;
-  --text-muted: #707070;
+  --glass-bg: rgba(6, 12, 24, 0.56);
+  --glass-border: rgba(165, 200, 255, 0.24);
+  --glass-highlight: rgba(190, 220, 255, 0.12);
+  --glass-shadow: rgba(0, 0, 0, 0.5);
 
-  --border-colour: #444444;
+  --btn-bg: rgba(6, 12, 24, 0.58);
+  --btn-border: rgba(165, 200, 255, 0.28);
+
+  --text-primary: #edf3ff;
+  --text-secondary: rgba(203, 219, 242, 0.78);
+  --text-muted: rgba(186, 206, 235, 0.65);
+
+  --border-colour: rgba(165, 200, 255, 0.24);
 }
 
 html {
-  height: 100%;
+  min-height: 100%;
   background-color: var(--background-colour);
+  transition: background-color 0.35s ease, color 0.35s ease;
 }
 
 body {
   margin: 0;
   padding: 0;
-  height: 100%;
+  min-height: 100%;
   font-family: var(--font-families);
   color: var(--text-primary);
+  background-color: transparent;
+  transition: color 0.35s ease;
 }
 
 a {
   color: inherit;
   text-decoration: underline;
+  text-underline-offset: 4px;
   cursor: pointer;
+  transition: opacity 0.2s ease;
 }
 
-a:hover{
-  color: var(--text-secondary);
+a:hover {
+  opacity: 0.7;
 }
 
 /* regular font */
 @font-face {
-  font-family: 'Roboto Monoa';
+  font-family: 'Roboto Mono';
   src: url('/fonts/robotoMono/variable/RobotoMono-VariableFont_wght.ttf') format('truetype-variations');
   font-weight: 100 700;
   font-style: normal;

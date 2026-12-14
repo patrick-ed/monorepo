@@ -1,33 +1,56 @@
-<app-card>
-  <div class="about-container">
-    <div class="hero">
+<main class="about-page">
+  <app-card class="portfolio-window">
+    <article class="about-container">
+      <header class="hero">
         <h1>Patrick Dumdum</h1>
-        <p>{{ age }} year old software engineer &#64;<!--'@'--> Google</p>
-    </div>
+        <p class="subtitle">{{ age }} year old software engineer &#64;<!--'@'--> Google</p>
+      </header>
 
-    <div class="about-content">
-      <h1>About</h1>
+      <section class="about">
+        <h2>About</h2>
         <p>
-          First joined google at the age of 18 as a swe apprentice as part of the Android Health team creating Android Framework APIs for Health Connect. <br><br>
-          Then later converted to full-time where I work on the Health Ecosystems Integration Team. I'm currently doing work on the Google Health app for iOS.
-          <br><br>
+          First joined google at the age of 18 as a swe apprentice as part of the Android Health team creating Android Framework APIs for Health Connect.
         </p>
-    </div>
+        <p>
+          Then later converted to full-time where I work on the Health Ecosystems Integration Team. I'm currently doing work on the Google Health app for iOS.
+        </p>
+      </section>
 
-    <div class="stack-container">
-      <h1>Stack</h1>
-      <p>
-        <b>Languages</b><br> Java, Kotlin, C++, C#, Python, JavaScript, TypeScript, PHP, Bash, SQL, HTML/CSS<br><br>
-        <b>Frameworks</b><br> Android, iOS, Angular, Springboot, React, Vite, Bootstrap, Nodejs, ThymeLeaf, Flask, KTor, Mockito,
-        JUnit4, Postgres, Three.js, D3.js, Bucket4J<br><br>
-        <b>Devops</b><br> Docker/Docker Compose, Git/Github/Github Actions, Cloudflare, Bash, CI/CD, nginx<br><br>
-        <b>Tools</b><br> Visual Studio Code, IntelliJ, Android Studio, GeminiCLI, Figma, KiCad, Antigravity
-      <p>
-    </div>
+      <section class="stack">
+        <h2>Stack</h2>
 
-    <div class="socials-list">
-      <a *ngFor="let social of socialLinks" [href]="social.link" target="_blank">{{ social.name }}</a>
-    </div>
+        <div class="stack-group">
+          <div class="stack-label">Languages</div>
+          <div class="stack-items">
+            Java, Kotlin, C++, C#, Python, JavaScript, TypeScript, PHP, Bash, SQL, HTML/CSS
+          </div>
+        </div>
 
-  </div>
-</app-card>
+        <div class="stack-group">
+          <div class="stack-label">Frameworks</div>
+          <div class="stack-items">
+            Android, iOS, Angular, Springboot, React, Vite, Bootstrap, Nodejs, ThymeLeaf, Flask, KTor, Mockito, JUnit4, Postgres, Three.js, D3.js, Bucket4J
+          </div>
+        </div>
+
+        <div class="stack-group">
+          <div class="stack-label">Devops</div>
+          <div class="stack-items">
+            Docker/Docker Compose, Git/Github/Github Actions, Cloudflare, Bash, CI/CD, nginx
+          </div>
+        </div>
+
+        <div class="stack-group">
+          <div class="stack-label">Tools</div>
+          <div class="stack-items">
+            Visual Studio Code, IntelliJ, Android Studio, GeminiCLI, Figma, KiCad, Antigravity
+          </div>
+        </div>
+      </section>
+
+      <footer class="socials-list">
+        <a *ngFor="let social of socialLinks" [href]="social.link" target="_blank" rel="noopener noreferrer">{{ social.name }}</a>
+      </footer>
+    </article>
+  </app-card>
+</main>
