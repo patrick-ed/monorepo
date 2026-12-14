@@ -1,9 +1,139 @@
-<app-ascii-waves [theme]="theme"></app-ascii-waves>
+<app-ascii-waves
+  [theme]="theme"
+  [settings]="waveSettings"
+  (fpsChange)="onFpsChange($event)">
+</app-ascii-waves>
 
-<app-button (click)="toggleTheme()" class="theme-toggler">
-  <span *ngIf="theme === Theme.Dark">Light Mode</span>
-  <span *ngIf="theme === Theme.Light">Dark Mode</span>
-</app-button>
+<div class="top-controls">
+  <div class="top-buttons">
+    <app-button
+      (click)="toggleSettings()"
+      class="settings-toggler"
+      [attr.aria-expanded]="settingsOpen">
+      <span>Settings</span>
+    </app-button>
+
+    <app-button (click)="toggleTheme()" class="theme-toggler">
+      <span *ngIf="theme === Theme.Dark">Light Mode</span>
+      <span *ngIf="theme === Theme.Light">Dark Mode</span>
+    </app-button>
+  </div>
+
+  <div *ngIf="settingsOpen" class="settings-panel" role="dialog" aria-label="Wave settings">
+    <div class="settings-header">
+      <span class="settings-title">Wave Settings</span>
+      <div class="settings-header-actions">
+        <span *ngIf="fps !== null" class="fps-badge">{{ fps }} fps</span>
+        <button type="button" class="reset-btn" (click)="resetSettings()">Reset</button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-c2">Wave Speed</label>
+        <span class="setting-value">{{ waveSettings.c2.toFixed(3) }}</span>
+      </div>
+      <input
+        id="wave-c2"
+        type="range"
+        min="0.02"
+        max="0.20"
+        step="0.005"
+        [value]="waveSettings.c2"
+        (input)="updateSetting('c2', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-damping">Damping</label>
+        <span class="setting-value">{{ waveSettings.damping.toFixed(3) }}</span>
+      </div>
+      <input
+        id="wave-damping"
+        type="range"
+        min="0.950"
+        max="0.997"
+        step="0.001"
+        [value]="waveSettings.damping"
+        (input)="updateSetting('damping', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-viscosity">Viscosity</label>
+        <span class="setting-value">{{ waveSettings.viscosity.toFixed(3) }}</span>
+      </div>
+      <input
+        id="wave-viscosity"
+        type="range"
+        min="0.000"
+        max="0.040"
+        step="0.001"
+        [value]="waveSettings.viscosity"
+        (input)="updateSetting('viscosity', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-radius">Wake Radius</label>
+        <span class="setting-value">{{ waveSettings.wakeRadius.toFixed(1) }}</span>
+      </div>
+      <input
+        id="wave-radius"
+        type="range"
+        min="2.5"
+        max="10.0"
+        step="0.1"
+        [value]="waveSettings.wakeRadius"
+        (input)="updateSetting('wakeRadius', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-click">Click Strength</label>
+        <span class="setting-value">{{ waveSettings.clickStrength.toFixed(2) }}</span>
+      </div>
+      <input
+        id="wave-click"
+        type="range"
+        min="0.20"
+        max="1.80"
+        step="0.05"
+        [value]="waveSettings.clickStrength"
+        (input)="updateSetting('clickStrength', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-breath">Ambient Breath</label>
+        <span class="setting-value">{{ waveSettings.ambientBreath.toFixed(3) }}</span>
+      </div>
+      <input
+        id="wave-breath"
+        type="range"
+        min="0.000"
+        max="0.120"
+        step="0.005"
+        [value]="waveSettings.ambientBreath"
+        (input)="updateSetting('ambientBreath', $event)" />
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-label">
+        <label for="wave-cellw">Grid Cell Width</label>
+        <span class="setting-value">{{ waveSettings.cellW }}px</span>
+      </div>
+      <input
+        id="wave-cellw"
+        type="range"
+        min="6"
+        max="14"
+        step="1"
+        [value]="waveSettings.cellW"
+        (input)="updateSetting('cellW', $event)" />
+    </div>
+  </div>
+</div>
 
 <div class="app-shell">
   <router-outlet></router-outlet>

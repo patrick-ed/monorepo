@@ -1,9 +1,13 @@
 import { isPlatformBrowser, NgIf } from '@angular/common';
-import { Component, Inject, PLATFORM_ID, Renderer2 } from '@angular/core';
+import { Component, HostListener, Inject, PLATFORM_ID, Renderer2 } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { Theme } from './core/enums/theme.enum';
 import { ButtonComponent } from './core/components/button/button.component';
-import { AsciiWavesComponent } from './core/components/ascii-waves/ascii-waves.component';
+import {
+  AsciiWavesComponent,
+  DEFAULT_WAVE_SETTINGS,
+  WaveSettings,
+} from './core/components/ascii-waves/ascii-waves.component';
 
 @Component({
   selector: 'app-root',
@@ -15,7 +19,11 @@ import { AsciiWavesComponent } from './core/components/ascii-waves/ascii-waves.c
 export class AppComponent {
   theme: Theme = Theme.Dark;
   Theme = Theme;
-  THEME_KEY = "theme"
+  THEME_KEY = 'theme';
+
+  settingsOpen = false;
+  fps: number | null = null;
+  waveSettings: WaveSettings = { ...DEFAULT_WAVE_SETTINGS };
 
   constructor(
     private renderer: Renderer2,
@@ -36,6 +44,33 @@ export class AppComponent {
       localStorage.setItem(this.THEME_KEY, this.theme);
     }
     this.updateThemeAttribute();
+  }
+
+  toggleSettings() {
+    this.settingsOpen = !this.settingsOpen;
+  }
+
+  updateSetting<K extends keyof WaveSettings>(key: K, event: Event) {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.waveSettings = {
+      ...this.waveSettings,
+      [key]: value,
+    };
+  }
+
+  resetSettings() {
+    this.waveSettings = { ...DEFAULT_WAVE_SETTINGS };
+  }
+
+  onFpsChange(fps: number) {
+    this.fps = fps;
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape() {
+    if (this.settingsOpen) {
+      this.settingsOpen = false;
+    }
   }
 
   private updateThemeAttribute() {
