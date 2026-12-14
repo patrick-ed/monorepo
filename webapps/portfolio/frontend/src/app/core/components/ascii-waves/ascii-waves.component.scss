@@ -1,0 +1,13 @@
+:host {
+  display: contents;
+}
+
+.ascii-wave-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+}
