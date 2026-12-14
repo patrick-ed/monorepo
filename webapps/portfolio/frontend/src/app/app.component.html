@@ -1,6 +1,10 @@
+<app-ascii-waves [theme]="theme"></app-ascii-waves>
+
 <app-button (click)="toggleTheme()" class="theme-toggler">
   <span *ngIf="theme === Theme.Dark">Light Mode</span>
   <span *ngIf="theme === Theme.Light">Dark Mode</span>
 </app-button>
 
-<router-outlet></router-outlet>
+<div class="app-shell">
+  <router-outlet></router-outlet>
+</div>

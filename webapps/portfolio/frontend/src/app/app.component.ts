@@ -2,12 +2,13 @@ import { isPlatformBrowser, NgIf } from '@angular/common';
 import { Component, Inject, PLATFORM_ID, Renderer2 } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { Theme } from './core/enums/theme.enum';
-import {ButtonComponent} from './core/components/button/button.component';
+import { ButtonComponent } from './core/components/button/button.component';
+import { AsciiWavesComponent } from './core/components/ascii-waves/ascii-waves.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, NgIf, ButtonComponent],
+  imports: [RouterOutlet, NgIf, ButtonComponent, AsciiWavesComponent],
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss']
 })
