@@ -121,7 +121,10 @@
 
       <p class="inspector-meta">
         {{ selectedNode.degree }}
-        {{ selectedNode.degree === 1 ? 'connection' : 'connections' }}
+        {{ selectedNode.degree === 1 ? 'connection' : 'connections' }}@if (matchingTracks.length > 0) {
+          · {{ matchingTracks.length }}
+          {{ matchingTracks.length === 1 ? 'track' : 'tracks' }}
+        }
       </p>
 
       @if (selectedNeighbors.length > 0) {
@@ -146,6 +149,28 @@
         <div class="inspector-artists">
           <span class="artists-label">Your artists</span>
           <p class="artists-list">{{ matchingArtists.join(' · ') }}</p>
+        </div>
+      }
+
+      @if (matchingTracks.length > 0) {
+        <div class="inspector-tracks">
+          <div class="tracks-header">
+            <span class="artists-label">Tracks in your library</span>
+            <span class="tracks-count">{{ matchingTracks.length }}</span>
+          </div>
+          <div class="tracks-list">
+            @for (track of matchingTracks; track track.id) {
+              <div class="track-row">
+                <div class="track-info">
+                  <span class="track-title">{{ track.title }}</span>
+                  <span class="track-artist">{{ track.artists }}</span>
+                </div>
+                @if (track.duration) {
+                  <span class="track-duration">{{ track.duration }}</span>
+                }
+              </div>
+            }
+          </div>
         </div>
       }
     </aside>

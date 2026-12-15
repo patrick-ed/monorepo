@@ -431,4 +431,82 @@ describe('GenreGraphComponent', () => {
       jasmine.any(Function)
     );
   });
+
+  it('should display deduplicated correlated library tracks for the selected genre', () => {
+    configureTestingModule();
+    generalUtilsSpy.loadItemsFromLocalStorage.and.callFake(((key: string) => {
+      if (key === 'genreGraphData') {
+        return new Success([sampleGraphData]);
+      }
+      if (key === 'artistGenres') {
+        return new Success([
+          { id: 'a-lib', name: 'Dr. Dre', genres: ['indie rock'] },
+        ]);
+      }
+      if (key === 'savedTracks') {
+        return new Success([
+          {
+            added_at: '',
+            track: {
+              id: 'tr-1',
+              name: 'Still D.R.E.',
+              artists: [{ id: 'a-lib', name: 'Dr. Dre' }],
+              duration_ms: 270000,
+            },
+          },
+          {
+            added_at: '',
+            track: {
+              id: 'tr-1',
+              name: 'Still D.R.E.',
+              artists: [{ id: 'a-lib', name: 'Dr. Dre' }],
+              duration_ms: 270000,
+            },
+          },
+        ]);
+      }
+      if (key === 'userData') {
+        return new Success([
+          {
+            topArtists: [],
+            topTracks: [
+              {
+                id: 'tr-2',
+                name: 'Forgot About Dre',
+                artists: [{ id: 'a-lib', name: 'Dr. Dre' }],
+                duration_ms: 222000,
+              },
+            ],
+            genreGraphData: sampleGraphData,
+          } as unknown as UserData,
+        ]);
+      }
+      return new ResultError('missing');
+    }) as typeof generalUtilsSpy.loadItemsFromLocalStorage);
+
+    fixture = TestBed.createComponent(GenreGraphComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    component.selectNode(component.nodeMap.get('indie rock')!, false);
+    fixture.detectChanges();
+
+    expect(component.matchingTracks.length).toBe(2);
+    expect(component.matchingTracks[0]).toEqual({
+      id: 'tr-1',
+      title: 'Still D.R.E.',
+      artists: 'Dr. Dre',
+      duration: '4:30',
+    });
+    expect(component.matchingTracks[1].duration).toBe('3:42');
+
+    const rows = fixture.nativeElement.querySelectorAll('.track-row');
+    expect(rows.length).toBe(2);
+    expect(
+      fixture.nativeElement.querySelector('.inspector-meta')?.textContent
+    ).toContain('2 tracks');
+
+    component.clearSelection();
+    expect(component.matchingTracks).toEqual([]);
+  });
 });
