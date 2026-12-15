@@ -144,9 +144,21 @@ export class ProcessComponent implements OnInit, OnDestroy {
           genreGraphData: graphData
         };
 
+        const artistGenreMap = new Map<string, { id: string; name: string; genres: string[] }>();
+        for (const artist of [...result.data, ...topArtists]) {
+          if (artist?.id && Array.isArray(artist.genres) && artist.genres.length > 0) {
+            artistGenreMap.set(artist.id, {
+              id: artist.id,
+              name: artist.name,
+              genres: artist.genres
+            });
+          }
+        }
+
         this.generalUtils.saveItemsToLocalStorage('userData', [userData]);
         this.generalUtils.saveItemsToLocalStorage('savedTracks', savedTracks);
         this.generalUtils.saveItemsToLocalStorage('genreGraphData', [graphData]);
+        this.generalUtils.saveItemsToLocalStorage('artistGenres', Array.from(artistGenreMap.values()));
 
         this.updateProgress('graph', Status.SUCCESS, 100);
 

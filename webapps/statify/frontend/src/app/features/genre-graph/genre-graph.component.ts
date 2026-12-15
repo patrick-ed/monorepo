@@ -16,9 +16,30 @@ import type { LinkObject, NodeObject } from 'three-forcegraph';
 import SpriteText from 'three-spritetext';
 import { GenreGraphData, GenreLink } from '../../core/d3/interfaces';
 import { Status } from '../../core/models/result.model';
-import { Artist, UserData } from '../../core/models/spotify.model';
+import { Artist, TrackDetails, UserData } from '../../core/models/spotify.model';
 import { GeneralUtilsService } from '../../core/services/utils/general-utils.service';
 import { CONSTELLATION_PALETTE } from '../../shared/components/constellation-preview/constellation-preview.component';
+
+export interface ArtistGenreEntry {
+  id: string;
+  name: string;
+  genres: string[];
+}
+
+export interface GenreTrackSummary {
+  id: string;
+  title: string;
+  artists: string;
+  duration: string;
+}
+
+interface NormalizedTrack {
+  id: string;
+  title: string;
+  artistIds: string[];
+  artistNames: string[];
+  duration: string;
+}
 
 export interface EnrichedGenreNode extends NodeObject {
   id: string;
@@ -128,12 +149,14 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
   hoveredNode: EnrichedGenreNode | null = null;
   selectedNeighbors: EnrichedGenreNode[] = [];
   matchingArtists: string[] = [];
+  matchingTracks: GenreTrackSummary[] = [];
 
   searchQuery = '';
   searchResults: EnrichedGenreNode[] = [];
   searchFocused = false;
 
-  private topArtists: Artist[] = [];
+  private artistGenres: ArtistGenreEntry[] = [];
+  private libraryTracks: NormalizedTrack[] = [];
   private pendingDeepLinkGenre: string | null = null;
   private hasFlownToDeepLink = false;
 
@@ -148,7 +171,8 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
   };
 
   ngOnInit(): void {
-    this.topArtists = this.loadTopArtists();
+    this.artistGenres = this.loadArtistGenres();
+    this.libraryTracks = this.loadLibraryTracks();
     const rawData = this.loadGenreGraphData();
     if (rawData && Array.isArray(rawData.nodes) && rawData.nodes.length > 0) {
       this.processGraphData(rawData);
@@ -275,7 +299,9 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     const resolved = this.nodeMap.get(node.id) ?? node;
     this.selectedNode = resolved;
     this.selectedNeighbors = this.computeNeighbors(resolved.id);
-    this.matchingArtists = this.findMatchingArtists(resolved.id);
+    const { artists, tracks } = this.findGenreMatches(resolved.id);
+    this.matchingArtists = artists;
+    this.matchingTracks = tracks;
     this.updateGraphAppearance();
 
     if (focusCamera) {
@@ -290,6 +316,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedNode = null;
     this.selectedNeighbors = [];
     this.matchingArtists = [];
+    this.matchingTracks = [];
     this.updateGraphAppearance();
   }
 
@@ -298,6 +325,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     this.hoveredNode = null;
     this.selectedNeighbors = [];
     this.matchingArtists = [];
+    this.matchingTracks = [];
     this.searchQuery = '';
     this.searchResults = [];
     this.searchFocused = false;
@@ -353,16 +381,134 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     return null;
   }
 
-  private loadTopArtists(): Artist[] {
-    const result =
+  private loadArtistGenres(): ArtistGenreEntry[] {
+    const byKey = new Map<string, ArtistGenreEntry>();
+
+    const register = (raw: unknown): void => {
+      if (!raw || typeof raw !== 'object') {
+        return;
+      }
+      const entry = raw as { id?: unknown; name?: unknown; genres?: unknown };
+      const genres = Array.isArray(entry.genres)
+        ? entry.genres.filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+        : [];
+      if (genres.length === 0) {
+        return;
+      }
+      const id = typeof entry.id === 'string' ? entry.id : '';
+      const name = typeof entry.name === 'string' ? entry.name : '';
+      const key = id || name.toLowerCase();
+      if (!key) {
+        return;
+      }
+      if (!byKey.has(key)) {
+        byKey.set(key, { id, name, genres });
+      }
+    };
+
+    const cached =
+      this.generalUtils.loadItemsFromLocalStorage<ArtistGenreEntry>(
+        'artistGenres'
+      );
+    if (cached.status === Status.SUCCESS && Array.isArray(cached.data)) {
+      for (const item of cached.data) {
+        register(item);
+      }
+    }
+
+    const userDataRes =
       this.generalUtils.loadItemsFromLocalStorage<UserData>('userData');
     if (
-      result.status === Status.SUCCESS &&
-      Array.isArray(result.data?.[0]?.topArtists)
+      userDataRes.status === Status.SUCCESS &&
+      Array.isArray(userDataRes.data?.[0]?.topArtists)
     ) {
-      return result.data[0].topArtists;
+      for (const artist of userDataRes.data[0].topArtists as Artist[]) {
+        register(artist);
+      }
     }
-    return [];
+
+    return Array.from(byKey.values());
+  }
+
+  private loadLibraryTracks(): NormalizedTrack[] {
+    const rawItems: unknown[] = [];
+
+    const savedRes =
+      this.generalUtils.loadItemsFromLocalStorage<TrackDetails>('savedTracks');
+    if (savedRes.status === Status.SUCCESS && Array.isArray(savedRes.data)) {
+      rawItems.push(...savedRes.data);
+    }
+
+    const userDataRes =
+      this.generalUtils.loadItemsFromLocalStorage<UserData>('userData');
+    if (
+      userDataRes.status === Status.SUCCESS &&
+      Array.isArray(userDataRes.data?.[0]?.topTracks)
+    ) {
+      rawItems.push(...userDataRes.data[0].topTracks);
+    }
+
+    const seen = new Set<string>();
+    const tracks: NormalizedTrack[] = [];
+
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') {
+        continue;
+      }
+      const unwrapped =
+        (item as { track?: unknown }).track &&
+        typeof (item as { track?: unknown }).track === 'object'
+          ? ((item as { track: Record<string, unknown> }).track)
+          : (item as Record<string, unknown>);
+
+      const title = typeof unwrapped['name'] === 'string' ? unwrapped['name'].trim() : '';
+      if (!title) {
+        continue;
+      }
+
+      const rawArtists = Array.isArray(unwrapped['artists'])
+        ? (unwrapped['artists'] as Array<{ id?: unknown; name?: unknown }>)
+        : [];
+      const artistIds = rawArtists
+        .map((a) => (typeof a?.id === 'string' ? a.id : ''))
+        .filter(Boolean);
+      const artistNames = rawArtists
+        .map((a) => (typeof a?.name === 'string' ? a.name.trim() : ''))
+        .filter(Boolean);
+
+      const id =
+        typeof unwrapped['id'] === 'string' && unwrapped['id']
+          ? unwrapped['id']
+          : `${title.toLowerCase()}::${artistNames.join(',').toLowerCase()}`;
+      if (seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+
+      const durationMs =
+        typeof unwrapped['duration_ms'] === 'number' &&
+        Number.isFinite(unwrapped['duration_ms']) &&
+        unwrapped['duration_ms'] > 0
+          ? unwrapped['duration_ms']
+          : 0;
+
+      tracks.push({
+        id,
+        title,
+        artistIds,
+        artistNames,
+        duration: durationMs > 0 ? this.formatDuration(durationMs) : '',
+      });
+    }
+
+    return tracks;
+  }
+
+  private formatDuration(ms: number): string {
+    const totalSeconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
   }
 
   private processGraphData(rawData: GenreGraphData): void {
@@ -811,24 +957,47 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     return neighbors.slice(0, limit);
   }
 
-  private findMatchingArtists(genreId: string): string[] {
+  private findGenreMatches(genreId: string): {
+    artists: string[];
+    tracks: GenreTrackSummary[];
+  } {
     const target = genreId.toLowerCase();
-    const matched: string[] = [];
+    const matchedArtists: string[] = [];
+    const matchedArtistIds = new Set<string>();
+    const matchedArtistNames = new Set<string>();
 
-    for (const artist of this.topArtists) {
-      const genres = (artist as unknown as { genres?: unknown }).genres;
-      if (
-        Array.isArray(genres) &&
-        genres.some(
-          (g) => typeof g === 'string' && g.toLowerCase() === target
-        )
-      ) {
-        if (artist.name && !matched.includes(artist.name)) {
-          matched.push(artist.name);
+    for (const artist of this.artistGenres) {
+      if (artist.genres.some((g) => g.toLowerCase() === target)) {
+        if (artist.id) {
+          matchedArtistIds.add(artist.id);
+        }
+        if (artist.name) {
+          matchedArtistNames.add(artist.name.toLowerCase());
+          if (!matchedArtists.includes(artist.name)) {
+            matchedArtists.push(artist.name);
+          }
         }
       }
     }
 
-    return matched;
+    const matchedTracks: GenreTrackSummary[] = [];
+    if (matchedArtistIds.size > 0 || matchedArtistNames.size > 0) {
+      for (const track of this.libraryTracks) {
+        const byId = track.artistIds.some((id) => matchedArtistIds.has(id));
+        const byName =
+          !byId &&
+          track.artistNames.some((n) => matchedArtistNames.has(n.toLowerCase()));
+        if (byId || byName) {
+          matchedTracks.push({
+            id: track.id,
+            title: track.title,
+            artists: track.artistNames.join(', '),
+            duration: track.duration,
+          });
+        }
+      }
+    }
+
+    return { artists: matchedArtists, tracks: matchedTracks };
   }
 }
