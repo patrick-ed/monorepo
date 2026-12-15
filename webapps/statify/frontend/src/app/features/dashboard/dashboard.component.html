@@ -1,9 +1,169 @@
-<div class="dashboard card">
-    <h1>Dashboard</h1>
-    <div>
-        <div class="api-list">
-          <button (click)="onClickViewGenreGraph()">View genre network</button>
+<main class="dashboard-page">
+  <div class="dashboard-column">
+    <!-- Quiet Profile Header (no raw email rendered) -->
+    <header class="dashboard-header">
+      <div class="profile-identity">
+        <div class="avatar" aria-hidden="true">
+          <img *ngIf="avatarUrl; else initialFallback" [src]="avatarUrl" [alt]="displayName" class="avatar-img" />
+          <ng-template #initialFallback>
+            <span class="avatar-initial">{{ avatarInitial }}</span>
+          </ng-template>
         </div>
-    </div>
-    <app-user-profile-card [userProfile]="userProfile" ></app-user-profile-card>
-</div>
+
+        <div class="profile-meta">
+          <h1 class="display-name">{{ displayName }}</h1>
+          <p class="profile-summary">
+            {{ savedTracksCount | number }} tracks &middot; {{ genreCount | number }} genres &middot; {{ followersCount | number }} followers
+          </p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn-pill btn-ghost resync-btn" (click)="onClickResync()">
+          Re-sync
+        </button>
+        <button type="button" class="btn-pill btn-primary graph-cta" (click)="onClickViewGenreGraph()">
+          Open 3D Graph &rarr;
+        </button>
+      </div>
+    </header>
+
+    <!-- Interactive Live 3D Genre Network Preview Card -->
+    <section
+      class="preview-card"
+      role="button"
+      tabindex="0"
+      aria-label="Open full 3D Genre Network"
+      (click)="onClickViewGenreGraph()"
+      (keydown.enter)="onClickViewGenreGraph()"
+      (keydown.space)="$event.preventDefault(); onClickViewGenreGraph()"
+    >
+      <div class="preview-canvas">
+        <app-constellation-preview
+          [graphData]="genreGraphData"
+          [opacity]="0.82"
+          [scale]="0.9"
+        ></app-constellation-preview>
+      </div>
+
+      <div class="preview-caption">
+        <div class="caption-left">
+          <span class="caption-title">Genre Network</span>
+          <span class="caption-meta" *ngIf="clusterCount > 0; else emptyGraphMeta">
+            / {{ clusterCount }} {{ clusterCount === 1 ? 'cluster' : 'clusters' }}
+            <ng-container *ngIf="topGenreName"> &middot; Top: {{ topGenreName }}</ng-container>
+          </span>
+          <ng-template #emptyGraphMeta>
+            <span class="caption-meta">&middot; Sync your library to map your genres</span>
+          </ng-template>
+        </div>
+        <span class="caption-link">Explore full 3D &rarr;</span>
+      </div>
+    </section>
+
+    <!-- Single Underline-Tabbed List -->
+    <section class="lists-section">
+      <nav class="tab-bar" role="tablist" aria-label="Spotify listening lists">
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          [class.active]="activeTab === 'artists'"
+          [attr.aria-selected]="activeTab === 'artists'"
+          (click)="setActiveTab('artists')"
+        >
+          Top Artists
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          [class.active]="activeTab === 'tracks'"
+          [attr.aria-selected]="activeTab === 'tracks'"
+          (click)="setActiveTab('tracks')"
+        >
+          Top Tracks
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          [class.active]="activeTab === 'genres'"
+          [attr.aria-selected]="activeTab === 'genres'"
+          (click)="setActiveTab('genres')"
+        >
+          Top Genres
+        </button>
+      </nav>
+
+      <!-- Top Artists Tab -->
+      <div *ngIf="activeTab === 'artists'" class="list-panel" role="tabpanel">
+        <ol class="data-list" *ngIf="topArtists.length > 0; else emptyArtists">
+          <li *ngFor="let artist of topArtists; let i = index" class="list-row">
+            <span class="row-rank">{{ formatRank(i) }}</span>
+            <div class="row-main">
+              <span class="row-title">{{ artist.name }}</span>
+              <ng-container *ngIf="artist.primaryGenre">
+                <span class="row-sep">&mdash;</span>
+                <button
+                  type="button"
+                  class="genre-link"
+                  (click)="onSelectGenre(artist.primaryGenre)"
+                >
+                  {{ artist.primaryGenre }}
+                </button>
+              </ng-container>
+            </div>
+          </li>
+        </ol>
+        <ng-template #emptyArtists>
+          <p class="empty-state">No top artists found yet. Re-sync to load your Spotify data.</p>
+        </ng-template>
+      </div>
+
+      <!-- Top Tracks Tab -->
+      <div *ngIf="activeTab === 'tracks'" class="list-panel" role="tabpanel">
+        <ol class="data-list" *ngIf="topTracks.length > 0; else emptyTracks">
+          <li *ngFor="let track of topTracks; let i = index" class="list-row">
+            <span class="row-rank">{{ formatRank(i) }}</span>
+            <div class="row-main">
+              <span class="row-title">{{ track.name }}</span>
+              <span class="row-sep">&mdash;</span>
+              <span class="row-subtitle">{{ track.artistName }}</span>
+            </div>
+            <span class="row-duration">{{ track.duration }}</span>
+          </li>
+        </ol>
+        <ng-template #emptyTracks>
+          <p class="empty-state">No top tracks found yet. Re-sync to load your Spotify data.</p>
+        </ng-template>
+      </div>
+
+      <!-- Top Genres Tab -->
+      <div *ngIf="activeTab === 'genres'" class="list-panel" role="tabpanel">
+        <ol class="data-list" *ngIf="topGenres.length > 0; else emptyGenres">
+          <li *ngFor="let genre of topGenres; let i = index" class="list-row genre-row">
+            <button type="button" class="genre-row-btn" (click)="onSelectGenre(genre.id)">
+              <span class="row-rank">{{ formatRank(i) }}</span>
+              <span class="cluster-dot" [style.backgroundColor]="genre.color" aria-hidden="true"></span>
+              <span class="row-title genre-name">{{ genre.id }}</span>
+              <span class="genre-bar-wrap" aria-hidden="true">
+                <span class="genre-bar-track">
+                  <span
+                    class="genre-bar-fill"
+                    [style.width.%]="genre.percentage"
+                    [style.backgroundColor]="genre.color"
+                  ></span>
+                </span>
+              </span>
+              <span class="row-degree">{{ genre.degree }}</span>
+            </button>
+          </li>
+        </ol>
+        <ng-template #emptyGenres>
+          <p class="empty-state">No genre network data found yet. Re-sync to map your genres.</p>
+        </ng-template>
+      </div>
+    </section>
+  </div>
+</main>
