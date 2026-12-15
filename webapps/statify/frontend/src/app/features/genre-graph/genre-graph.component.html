@@ -1,1 +1,153 @@
-<div id="genre-graph"></div>
+<div class="genre-graph-page">
+  @if (hasGraphData) {
+    <div #graphContainer id="genre-graph" class="graph-canvas"></div>
+  } @else {
+    <div class="empty-state" role="status">
+      <p class="empty-title">No genre network available</p>
+      <p class="empty-subtitle">Sync your Spotify library to map your genres in 3D.</p>
+      <button type="button" class="btn-pill btn-ghost" (click)="goBack()">
+        ← Back to Dashboard
+      </button>
+    </div>
+  }
+
+  <div class="hud-top-left">
+    <button
+      type="button"
+      class="btn-pill btn-ghost back-btn"
+      (click)="goBack()"
+      aria-label="Back to dashboard"
+    >
+      <span aria-hidden="true">←</span>
+      <span>Back</span>
+    </button>
+
+    @if (hasGraphData) {
+      <div class="search-box">
+        <svg
+          class="search-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.5" />
+          <path
+            d="M13.5 13.5L17 17"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </svg>
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search genre…"
+          aria-label="Search genre"
+          [value]="searchQuery"
+          (input)="onSearchInput($event)"
+          (focus)="onSearchFocus()"
+          (blur)="onSearchBlur()"
+          (keydown.enter)="onSearchEnter()"
+          (keydown.escape)="closeSearch()"
+        />
+        @if (searchQuery) {
+          <button
+            type="button"
+            class="search-clear"
+            (click)="clearSearch()"
+            aria-label="Clear search"
+          >
+            ×
+          </button>
+        }
+
+        @if (searchFocused && searchResults.length > 0) {
+          <ul class="search-dropdown" role="listbox" aria-label="Matching genres">
+            @for (match of searchResults; track match.id) {
+              <li>
+                <button
+                  type="button"
+                  class="search-option"
+                  (mousedown)="selectFromSearch(match)"
+                >
+                  <span
+                    class="cluster-dot"
+                    [style.background-color]="match.color"
+                  ></span>
+                  <span class="search-option-name">{{ match.id }}</span>
+                  <span class="search-option-degree">{{ match.degree }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  </div>
+
+  @if (hasGraphData) {
+    <div class="hud-top-right" aria-label="Network summary">
+      {{ formatCount(nodeCount) }} genres · {{ formatCount(linkCount) }} connections
+    </div>
+
+    <div class="hud-bottom-center">
+      <span>Drag to rotate · Scroll to zoom · Click a genre</span>
+      <span class="hint-divider" aria-hidden="true"></span>
+      <button type="button" class="reset-btn" (click)="resetView()">
+        Reset
+      </button>
+    </div>
+  }
+
+  @if (selectedNode) {
+    <aside class="hud-inspector" aria-label="Selected genre details">
+      <div class="inspector-header">
+        <div class="inspector-title-row">
+          <span
+            class="cluster-dot cluster-dot-lg"
+            [style.background-color]="selectedNode.color"
+          ></span>
+          <h2 class="inspector-title">{{ selectedNode.id }}</h2>
+        </div>
+        <button
+          type="button"
+          class="inspector-close"
+          (click)="clearSelection()"
+          aria-label="Close inspector"
+        >
+          ×
+        </button>
+      </div>
+
+      <p class="inspector-meta">
+        {{ selectedNode.degree }}
+        {{ selectedNode.degree === 1 ? 'connection' : 'connections' }}
+      </p>
+
+      @if (selectedNeighbors.length > 0) {
+        <div class="neighbor-pills">
+          @for (neighbor of selectedNeighbors; track neighbor.id) {
+            <button
+              type="button"
+              class="neighbor-pill"
+              (click)="selectNode(neighbor)"
+            >
+              <span
+                class="cluster-dot"
+                [style.background-color]="neighbor.color"
+              ></span>
+              <span>{{ neighbor.id }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      @if (matchingArtists.length > 0) {
+        <div class="inspector-artists">
+          <span class="artists-label">Your artists</span>
+          <p class="artists-list">{{ matchingArtists.join(' · ') }}</p>
+        </div>
+      }
+    </aside>
+  }
+</div>
