@@ -51,7 +51,7 @@ export class ProcessComponent implements OnInit, OnDestroy {
     { id: 'top_tracks', name: 'Top Tracks', status: Status.IDLE, percentage: 0 },
     { id: 'top_artists', name: 'Top Artists', status: Status.IDLE, percentage: 0 },
     { id: 'saved_tracks', name: 'Library Sync', status: Status.IDLE, percentage: 0 },
-    { id: 'graph', name: 'Generate Genre Graph', status: Status.IDLE, percentage: 0 }
+    { id: 'graph', name: 'Genre Graph', status: Status.IDLE, percentage: 0 }
   ]);
 
   // Expose steps and an overall percentage to the UI

@@ -1,36 +1,38 @@
-<div class="process-container editorial-container">
-  <!-- Header Section -->
-  <header class="process-header">
-    <div class="header-content">
+<main class="process-page">
+  <div class="process-column">
+    <header class="process-header">
       <h1 class="metric-hero">{{ overallProgress$ | async }}%</h1>
-      <p class="subtitle">Processing spotify stats</p>
-    </div>
-  </header>
+      <p class="subtitle">SYNCING SPOTIFY STATS</p>
+    </header>
 
-  <!-- Progress Grid -->
-  <div class="steps-grid">
-    <div *ngFor="let step of (steps$ | async)" class="step-card card">
-      <div class="step-meta">
-        <span class="step-name">{{ step.name }}</span>
-        <span class="step-percentage" [class.active]="step.status === 'success'">
-          {{ step.status === 'error' ? 'FAILED' : step.percentage + '%' }}
-        </span>
-      </div>
+    <section class="steps-list" aria-label="Sync progress">
+      <div *ngFor="let step of (steps$ | async)" class="step-row">
+        <div class="step-meta">
+          <span class="step-name" [class.idle]="step.status === 'idle'">{{ step.name }}</span>
+          <span
+            class="step-percentage"
+            [class.success]="step.status === 'success'"
+            [class.loading]="step.status === 'loading'"
+            [class.error]="step.status === 'error'"
+          >
+            {{ step.status === 'error' ? 'FAILED' : step.percentage + '%' }}
+          </span>
+        </div>
 
-      <!-- Progress Bar Track -->
-      <div class="progress-track">
-        <div class="progress-fill"
-             [style.width.%]="step.percentage"
-             [class.success]="step.status === 'success'"
-             [class.error]="step.status === 'error'"
-             [class.loading]="step.status === 'loading'">
+        <div class="progress-track" role="progressbar" [attr.aria-valuenow]="step.percentage" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="step.name">
+          <div
+            class="progress-fill"
+            [style.width.%]="step.status === 'error' ? 100 : step.percentage"
+            [class.success]="step.status === 'success'"
+            [class.error]="step.status === 'error'"
+            [class.loading]="step.status === 'loading'"
+          ></div>
         </div>
       </div>
-    </div>
-  </div>
+    </section>
 
-  <!-- Footer Info -->
-  <footer class="process-footer">
-    <p class="disclaimer">Pls stay on this page</p>
-  </footer>
-</div>
+    <footer class="process-footer">
+      <p class="disclaimer">Please stay on this page</p>
+    </footer>
+  </div>
+</main>

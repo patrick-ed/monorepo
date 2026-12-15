@@ -1,13 +1,73 @@
-.login-page{
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 2rem;
+:host {
+  display: block;
 }
 
-.login-body{
+.login-page {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  background-color: var(--bg-obsidian);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: hidden;
+}
+
+.constellation-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.radial-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(6, 6, 6, 0.88) 0%,
+    rgba(6, 6, 6, 0.62) 34%,
+    rgba(6, 6, 6, 0.14) 70%,
+    rgba(6, 6, 6, 0.42) 100%
+  );
+}
+
+.login-hero {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  margin: 1rem;
   align-items: center;
+  text-align: center;
+  max-width: 420px;
+}
+
+.wordmark {
+  margin: 0 0 12px;
+  font-size: clamp(2.75rem, 6vw, 4rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.subtitle {
+  margin: 0 0 32px;
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  letter-spacing: -0.005em;
+}
+
+.login-cta {
+  padding: 13px 28px;
+  font-size: 0.9375rem;
+  gap: 10px;
+}
+
+.spotify-icon {
+  flex-shrink: 0;
 }
