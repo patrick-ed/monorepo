@@ -431,7 +431,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
       const cluster = clusterById.get(id) ?? 0;
       const color = CONSTELLATION_PALETTE[cluster % paletteLen];
       const degreeRatio = degree / maxDegree;
-      const val = 1.5 + Math.pow(degreeRatio, 0.85) * 14;
+      const val = 1 + Math.pow(degreeRatio, 0.85) * 5;
       return {
         id,
         degree,
@@ -538,8 +538,10 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
         .height(height)
         .backgroundColor(GRAPH_BG_HEX)
         .showNavInfo(false)
+        .enableNodeDrag(false)
         .nodeVal((node) => node.val)
-        .nodeResolution(14)
+        .nodeRelSize(2.6)
+        .nodeResolution(20)
         .nodeOpacity(0.92)
         .nodeColor((node) => this.getNodeColor(node))
         .nodeThreeObjectExtend(true)
@@ -590,7 +592,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     this.hoveredNode = node ? (this.nodeMap.get(node.id) ?? node) : null;
-    this.updateGraphAppearance();
+    this.updateGraphAppearance(false);
   }
 
   private getNodeColor(node: EnrichedGenreNode): string {
@@ -655,33 +657,49 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!sprite) {
       sprite = new SpriteText(node.id);
       sprite.fontFace = 'Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+      sprite.fontSize = 90;
       sprite.backgroundColor = false;
-      sprite.offsetY = -(Math.cbrt(node.val) * 4 + 8);
+      sprite.padding = 0;
+      const spriteObj = sprite as unknown as {
+        material?: { depthWrite: boolean; depthTest: boolean };
+        renderOrder?: number;
+        position?: { set: (x: number, y: number, z: number) => void };
+      };
+      if (spriteObj.material) {
+        spriteObj.material.depthWrite = false;
+        spriteObj.material.depthTest = false;
+      }
+      spriteObj.renderOrder = 999;
+      const nodeRadius = Math.cbrt(node.val) * 2.6;
+      spriteObj.position?.set(0, -(nodeRadius + 7), 0);
       this.spriteCache.set(node.id, sprite);
     }
 
     if (this.spriteEmphasis.get(node.id) !== desiredEmphasis) {
-      sprite.color = isPrimary ? '#F3F4F6' : '#CBD5E1';
-      sprite.textHeight = isPrimary ? 6.5 : 4.8;
-      sprite.fontWeight = isPrimary ? '600' : '400';
+      sprite.color = isPrimary ? '#FFFFFF' : '#E2E8F0';
+      sprite.textHeight = isPrimary ? 9.5 : 7.5;
+      sprite.fontWeight = isPrimary ? '600' : '500';
       this.spriteEmphasis.set(node.id, desiredEmphasis);
     }
 
     return sprite;
   }
 
-  private updateGraphAppearance(): void {
+  private updateGraphAppearance(refreshLabels = true): void {
     if (!this.graph) {
       return;
     }
     this.graph
       .nodeColor((node) => this.getNodeColor(node))
       .linkColor((link) => this.getLinkColor(link))
-      .linkWidth((link) => this.getLinkWidth(link))
-      .nodeThreeObject(
+      .linkWidth((link) => this.getLinkWidth(link));
+
+    if (refreshLabels) {
+      this.graph.nodeThreeObject(
         (node: EnrichedGenreNode) =>
           this.getOrCreateNodeLabel(node) as unknown as never
       );
+    }
   }
 
   private focusCameraOnNode(node: EnrichedGenreNode): void {
@@ -692,7 +710,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     const y = typeof node.y === 'number' && Number.isFinite(node.y) ? node.y : 0;
     const z = typeof node.z === 'number' && Number.isFinite(node.z) ? node.z : 0;
 
-    const distance = 110;
+    const distance = 155;
     const dist = Math.hypot(x, y, z);
     const targetPos =
       dist > 0.001
