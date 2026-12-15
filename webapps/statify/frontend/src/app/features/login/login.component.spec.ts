@@ -52,7 +52,7 @@ describe('LoginComponent', () => {
     const cta: HTMLButtonElement | null = el.querySelector('.login-cta');
     expect(cta).not.toBeNull();
     expect(cta?.textContent).toContain('Continue with Spotify');
-    expect(cta?.querySelector('svg')).not.toBeNull();
+    expect(cta?.querySelector('svg')).toBeNull();
   });
 
   it('should clear cached savedTracks and redirect to Spotify OAuth when clicking Continue with Spotify', () => {
