@@ -18,7 +18,9 @@ interface MockForceGraph {
   height: jasmine.Spy;
   backgroundColor: jasmine.Spy;
   showNavInfo: jasmine.Spy;
+  enableNodeDrag: jasmine.Spy;
   nodeVal: jasmine.Spy;
+  nodeRelSize: jasmine.Spy;
   nodeResolution: jasmine.Spy;
   nodeOpacity: jasmine.Spy;
   nodeColor: jasmine.Spy;
@@ -65,7 +67,9 @@ function createMockForceGraph(): MockForceGraph {
     'height',
     'backgroundColor',
     'showNavInfo',
+    'enableNodeDrag',
     'nodeVal',
+    'nodeRelSize',
     'nodeResolution',
     'nodeOpacity',
     'nodeColor',
