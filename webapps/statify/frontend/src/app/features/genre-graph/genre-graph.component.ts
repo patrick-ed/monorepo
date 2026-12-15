@@ -592,7 +592,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     this.hoveredNode = node ? (this.nodeMap.get(node.id) ?? node) : null;
-    this.updateGraphAppearance(false);
+    this.updateGraphAppearance();
   }
 
   private getNodeColor(node: EnrichedGenreNode): string {
@@ -640,19 +640,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     return 0.2;
   }
 
-  private getOrCreateNodeLabel(
-    node: EnrichedGenreNode
-  ): SpriteText | undefined {
-    if (!this.shouldShowLabel(node.id)) {
-      return undefined;
-    }
-
-    const isPrimary =
-      node.id === this.selectedNode?.id || node.id === this.hoveredNode?.id;
-    const desiredEmphasis: 'primary' | 'secondary' = isPrimary
-      ? 'primary'
-      : 'secondary';
-
+  private getOrCreateNodeLabel(node: EnrichedGenreNode): SpriteText {
     let sprite = this.spriteCache.get(node.id);
     if (!sprite) {
       sprite = new SpriteText(node.id);
@@ -662,30 +650,48 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
       sprite.padding = 0;
       const spriteObj = sprite as unknown as {
         material?: { depthWrite: boolean; depthTest: boolean };
-        renderOrder?: number;
         position?: { set: (x: number, y: number, z: number) => void };
       };
       if (spriteObj.material) {
         spriteObj.material.depthWrite = false;
         spriteObj.material.depthTest = false;
       }
-      spriteObj.renderOrder = 999;
       const nodeRadius = Math.cbrt(node.val) * 2.6;
       spriteObj.position?.set(0, -(nodeRadius + 7), 0);
       this.spriteCache.set(node.id, sprite);
     }
 
-    if (this.spriteEmphasis.get(node.id) !== desiredEmphasis) {
-      sprite.color = isPrimary ? '#FFFFFF' : '#E2E8F0';
-      sprite.textHeight = isPrimary ? 9.5 : 7.5;
-      sprite.fontWeight = isPrimary ? '600' : '500';
-      this.spriteEmphasis.set(node.id, desiredEmphasis);
-    }
-
+    this.applySpriteState(node.id, sprite);
     return sprite;
   }
 
-  private updateGraphAppearance(refreshLabels = true): void {
+  private applySpriteState(nodeId: string, sprite: SpriteText): void {
+    const visible = this.shouldShowLabel(nodeId);
+    const spriteObj = sprite as unknown as {
+      visible?: boolean;
+      renderOrder?: number;
+    };
+    spriteObj.visible = visible;
+    if (!visible) {
+      return;
+    }
+
+    const isPrimary =
+      nodeId === this.selectedNode?.id || nodeId === this.hoveredNode?.id;
+    const desiredEmphasis: 'primary' | 'secondary' = isPrimary
+      ? 'primary'
+      : 'secondary';
+    spriteObj.renderOrder = isPrimary ? 1000 : 998;
+
+    if (this.spriteEmphasis.get(nodeId) !== desiredEmphasis) {
+      sprite.color = isPrimary ? '#FFFFFF' : 'rgba(226, 232, 240, 0.52)';
+      sprite.textHeight = isPrimary ? 9.5 : 5.4;
+      sprite.fontWeight = isPrimary ? '600' : '300';
+      this.spriteEmphasis.set(nodeId, desiredEmphasis);
+    }
+  }
+
+  private updateGraphAppearance(): void {
     if (!this.graph) {
       return;
     }
@@ -694,11 +700,8 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
       .linkColor((link) => this.getLinkColor(link))
       .linkWidth((link) => this.getLinkWidth(link));
 
-    if (refreshLabels) {
-      this.graph.nodeThreeObject(
-        (node: EnrichedGenreNode) =>
-          this.getOrCreateNodeLabel(node) as unknown as never
-      );
+    for (const [nodeId, sprite] of this.spriteCache.entries()) {
+      this.applySpriteState(nodeId, sprite);
     }
   }
 
