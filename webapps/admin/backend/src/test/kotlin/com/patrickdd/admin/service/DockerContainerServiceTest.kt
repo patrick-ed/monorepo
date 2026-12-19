@@ -42,7 +42,7 @@ class DockerContainerServiceTest {
         cacheTtl: Duration = Duration.ofSeconds(10)
     ): Pair<DockerContainerService, MockRestServiceServer> {
         val builder = RestClient.builder().baseUrl("http://docker-socket-proxy:2375")
-        val server = MockRestServiceServer.bindTo(builder).build()
+        val server = MockRestServiceServer.bindTo(builder).ignoreExpectOrder(true).build()
         val service = DockerContainerService(builder.build(), clock, cacheTtl)
         return service to server
     }
