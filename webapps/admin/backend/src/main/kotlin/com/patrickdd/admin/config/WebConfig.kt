@@ -10,14 +10,18 @@ class WebConfig {
 
     @Bean
     fun corsConfiguration(): WebMvcConfigurer{
-        return object : WebMvcConfigurer{
+        return object : WebMvcConfigurer {
             override fun addCorsMappings(registry: CorsRegistry) {
                 registry.addMapping("/api/v1/**")
-                    .allowedOrigins(
+                    .allowedOriginPatterns(
                         "https://*.patrickdd.com",
+                        "https://patrickdd.com",
+                        "https://*.patrickdumdum.com",
+                        "https://patrickdumdum.com",
                         "http://localhost:4200"
                     )
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                    .allowedHeaders("*")
             }
         }
     }
