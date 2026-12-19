@@ -56,4 +56,19 @@
       </footer>
     </article>
   </app-card>
+
+  <div class="telemetry-line" *ngIf="statsLoaded" aria-live="polite">
+    <span class="live-dot" aria-hidden="true"></span>
+    <span>{{ visitors | number }} {{ visitors === 1 ? 'visitor' : 'visitors' }}</span>
+    <span aria-hidden="true">·</span>
+    <span>{{ pings | number }} {{ pings === 1 ? 'ping' : 'pings' }}</span>
+    <span aria-hidden="true">·</span>
+    <button
+      type="button"
+      class="ping-link"
+      [disabled]="pingCooldown"
+      (click)="sendPing()">
+      {{ pingCooldown ? 'pong' : 'ping' }}
+    </button>
+  </div>
 </main>
