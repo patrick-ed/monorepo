@@ -24,6 +24,7 @@ class SecurityConfig(
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
+            .cors { }
             .authorizeHttpRequests { authorize ->
                 authorize
                     .requestMatchers("/api/v1/auth/**","/api/v1/public/**").permitAll()
