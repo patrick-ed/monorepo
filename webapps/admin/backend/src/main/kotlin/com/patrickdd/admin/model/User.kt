@@ -22,6 +22,8 @@ data class User(
     var mfaSecret: String? = null,
 
     var otp: String? = null,
-    var otpExpiryDate: java.time.LocalDateTime? = null
+    var otpExpiryDate: java.time.LocalDateTime? = null,
 
+    @Column(nullable = false, columnDefinition = "integer default 0")
+    var otpFailedAttempts: Int = 0
 )
