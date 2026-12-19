@@ -5,9 +5,12 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.patrickdd.admin.dto.ContainerStatusDto
 import com.patrickdd.admin.dto.ContainerStatusResponseDto
 import com.patrickdd.admin.dto.ContainerSummaryDto
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Service
@@ -16,6 +19,9 @@ import org.springframework.web.client.RestClientException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.round
 
 /**
@@ -44,9 +50,28 @@ class DockerContainerService internal constructor(
 
     private val log = LoggerFactory.getLogger(DockerContainerService::class.java)
     private val cacheLock = Any()
+    private val statsExecutor: ExecutorService = Executors.newFixedThreadPool(MAX_CONCURRENT_CONTAINER_CALLS) { runnable ->
+        Thread(runnable, "docker-stats-worker").apply { isDaemon = true }
+    }
 
     @Volatile
     private var cachedEntry: CacheEntry? = null
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun warmCacheOnStartup() {
+        Thread({
+            try {
+                getContainers(forceRefresh = true)
+            } catch (ex: Exception) {
+                log.debug("Initial container cache warm-up skipped: {}", ex.message)
+            }
+        }, "docker-cache-warmup").apply { isDaemon = true }.start()
+    }
+
+    @PreDestroy
+    fun shutdown() {
+        statsExecutor.shutdownNow()
+    }
 
     fun getContainers(forceRefresh: Boolean = false): ContainerStatusResponseDto {
         val now = clock.instant()
@@ -86,9 +111,13 @@ class DockerContainerService internal constructor(
             throw DockerProxyUnavailableException("Docker socket proxy unavailable", ex)
         }
 
-        val dtos = rawContainers.map { raw ->
-            buildContainerDto(raw, now)
-        }.sortedWith(
+        // Docker's /stats?stream=false samples CPU over ~1s per container; fetch concurrently so
+        // total latency stays ~1-1.5s instead of N * 1.5s.
+        val futures = rawContainers.map { raw ->
+            CompletableFuture.supplyAsync({ buildContainerDto(raw, now) }, statsExecutor)
+        }
+
+        val dtos = futures.map { it.join() }.sortedWith(
             compareBy<ContainerStatusDto>(
                 { stackSortRank(it.stack) },
                 { it.stack },
@@ -181,9 +210,10 @@ class DockerContainerService internal constructor(
     )
 
     companion object {
-        private val DEFAULT_CACHE_TTL: Duration = Duration.ofSeconds(10)
+        private const val MAX_CONCURRENT_CONTAINER_CALLS = 8
+        private val DEFAULT_CACHE_TTL: Duration = Duration.ofSeconds(30)
         private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(3)
-        private val READ_TIMEOUT: Duration = Duration.ofSeconds(3)
+        private val READ_TIMEOUT: Duration = Duration.ofSeconds(5)
         private const val BYTES_PER_MIB = 1024L * 1024L
         private val PREFERRED_STACK_ORDER = listOf("portfolio", "statify", "admin", "nginx")
 
