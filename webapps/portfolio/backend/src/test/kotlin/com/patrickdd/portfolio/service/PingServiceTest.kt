@@ -1,6 +1,7 @@
 package com.patrickdd.portfolio.service
 
 import com.patrickdd.portfolio.dto.PingStatsDto
+import com.patrickdd.portfolio.dto.SiteStatsDto
 import com.patrickdd.portfolio.model.PingStats
 import com.patrickdd.portfolio.repository.PingStatsRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -30,6 +31,29 @@ class PingServiceTest {
         pingService.recordPing()
 
         verify(pingStatsRepository).incrementClicksByIdentifier(eq("total_pings"), any())
+    }
+
+    @Test
+    fun recordVisitShouldUpsertVisitorsAndReturnSiteStats() {
+        whenever(pingStatsRepository.findByIdentifier("total_visitors"))
+            .thenReturn(PingStats(id = 2, identifier = "total_visitors", clicks = 5, lastPing = Instant.now()))
+        whenever(pingStatsRepository.findByIdentifier("total_pings"))
+            .thenReturn(PingStats(id = 1, identifier = "total_pings", clicks = 12, lastPing = Instant.now()))
+
+        val stats = pingService.recordVisit()
+
+        verify(pingStatsRepository).incrementClicksByIdentifier(eq("total_visitors"), any())
+        assertEquals(SiteStatsDto(visitors = 5, pings = 12), stats)
+    }
+
+    @Test
+    fun getSiteStatsShouldDefaultToZeroWhenRowsMissing() {
+        whenever(pingStatsRepository.findByIdentifier("total_visitors")).thenReturn(null)
+        whenever(pingStatsRepository.findByIdentifier("total_pings")).thenReturn(null)
+
+        val stats = pingService.getSiteStats()
+
+        assertEquals(SiteStatsDto(visitors = 0, pings = 0), stats)
     }
 
     @Test
