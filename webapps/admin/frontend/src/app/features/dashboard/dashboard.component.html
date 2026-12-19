@@ -11,17 +11,37 @@
     </app-card>
   </header>
 
-  <main class="dashboard-sections">
-    <section class="dashboard-section" aria-label="Pi Host Telemetry">
-      <app-pi-telemetry></app-pi-telemetry>
-    </section>
+  <nav class="dashboard-tabs" role="tablist" aria-label="Telemetry sections">
+    @for (tab of tabs; track tab.id) {
+      <button
+        type="button"
+        role="tab"
+        class="tab-btn"
+        [class.active]="activeTab === tab.id"
+        [attr.aria-selected]="activeTab === tab.id"
+        (click)="selectTab(tab.id)">
+        {{ tab.label }}
+      </button>
+    }
+  </nav>
 
-    <section class="dashboard-section" aria-label="Container Status">
-      <app-container-status></app-container-status>
-    </section>
+  <main class="dashboard-sections" role="tabpanel">
+    @if (activeTab === 'host' || activeTab === 'all') {
+      <section class="dashboard-section" aria-label="Pi Host Telemetry">
+        <app-pi-telemetry></app-pi-telemetry>
+      </section>
+    }
 
-    <section class="dashboard-section" aria-label="Service Health and Nginx Traffic">
-      <app-traffic-health></app-traffic-health>
-    </section>
+    @if (activeTab === 'containers' || activeTab === 'all') {
+      <section class="dashboard-section" aria-label="Container Status">
+        <app-container-status></app-container-status>
+      </section>
+    }
+
+    @if (activeTab === 'traffic' || activeTab === 'all') {
+      <section class="dashboard-section" aria-label="Service Health and Nginx Traffic">
+        <app-traffic-health></app-traffic-health>
+      </section>
+    }
   </main>
 </div>
