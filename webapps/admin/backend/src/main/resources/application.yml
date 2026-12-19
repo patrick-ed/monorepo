@@ -30,6 +30,20 @@ app:
   url:
     frontend: ${FRONTEND_URL}
     backend: ${BACKEND_URL}
+  telemetry:
+    thermal-path: ${TELEMETRY_THERMAL_PATH:/host/sys/class/thermal/thermal_zone0/temp}
+    thermal-fallback-path: ${TELEMETRY_THERMAL_FALLBACK_PATH:/sys/class/thermal/thermal_zone0/temp}
+    loadavg-path: ${TELEMETRY_LOADAVG_PATH:/host/proc/loadavg}
+    loadavg-fallback-path: ${TELEMETRY_LOADAVG_FALLBACK_PATH:/proc/loadavg}
+    meminfo-path: ${TELEMETRY_MEMINFO_PATH:/host/proc/meminfo}
+    meminfo-fallback-path: ${TELEMETRY_MEMINFO_FALLBACK_PATH:/proc/meminfo}
+    uptime-path: ${TELEMETRY_UPTIME_PATH:/host/proc/uptime}
+    uptime-fallback-path: ${TELEMETRY_UPTIME_FALLBACK_PATH:/proc/uptime}
+    disk-path: ${TELEMETRY_DISK_PATH:/}
+  docker:
+    proxy-url: ${DOCKER_PROXY_URL:http://docker-socket-proxy:2375}
+  monitoring:
+    nginx-access-log-path: ${NGINX_ACCESS_LOG_PATH:/var/log/nginx/access.log}
 
 jwt:
   secret: ${JWT_SECRET}

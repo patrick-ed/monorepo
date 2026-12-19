@@ -1,0 +1,415 @@
+<div class="traffic-health-section">
+  <!-- Header Card -->
+  <app-card>
+    <div class="section-header">
+      <div>
+        <div class="eyebrow">SERVICE HEALTH &amp; NGINX TRAFFIC</div>
+        <h2 class="section-title">Internal Probes &amp; Read-Only Access Log Telemetry</h2>
+      </div>
+      <div class="header-meta">
+        <span class="log-source" [class.log-missing]="data && !logVolumeAvailable">
+          LOG_SRC: {{ logSourcePath }} {{ data && !logVolumeAvailable ? '[MISSING]' : '[ro]' }}
+        </span>
+        <span class="divider">|</span>
+        <span class="updated-at">UPDATED: {{ updatedLabel }}</span>
+        <button
+          type="button"
+          class="admin-btn refresh-btn"
+          [disabled]="isLoading"
+          (click)="refresh()"
+        >
+          [refresh]
+        </button>
+      </div>
+    </div>
+  </app-card>
+
+  <!-- HTTP Fetch Error Banner -->
+  <div
+    *ngIf="fetchError"
+    class="status-banner"
+    [class.banner-error]="fetchError.severity === 'error'"
+    [class.banner-warning]="fetchError.severity === 'warning'"
+    role="alert"
+  >
+    {{ fetchError.message }}
+  </div>
+
+  <!-- Degraded / 5xx Alert Banner -->
+  <div
+    *ngIf="!fetchError && degradedAlertText"
+    class="status-banner banner-error"
+    role="alert"
+  >
+    {{ degradedAlertText }}
+  </div>
+
+  <!-- Missing Nginx Log Volume Warning Banner -->
+  <div
+    *ngIf="!fetchError && data && !logVolumeAvailable"
+    class="status-banner banner-warning"
+    role="status"
+  >
+    [WARN] Nginx log volume unavailable ({{ logSourcePath }} not found or unreadable). Live internal health probes remain active; traffic counters and error log tail are disabled until nginx_proxy_logs is mounted :ro.
+  </div>
+
+  <!-- KPI Summary Strip -->
+  <div class="kpi-grid">
+    <app-card>
+      <div class="kpi-label">SERVICES UP</div>
+      <div class="kpi-value" *ngIf="isLoading && !data">
+        <span class="skeleton-bar skeleton-sm"></span>
+      </div>
+      <div
+        class="kpi-value"
+        *ngIf="!(isLoading && !data)"
+        [class.status-up]="allServicesUp"
+        [class.status-down]="!allServicesUp && totalServicesCount > 0"
+      >
+        {{ servicesUpCount }} / {{ totalServicesCount }}
+      </div>
+      <div class="kpi-sub">shared_network probes</div>
+    </app-card>
+
+    <app-card>
+      <div class="kpi-label">AVG INTERNAL LATENCY</div>
+      <div class="kpi-value" *ngIf="isLoading && !data">
+        <span class="skeleton-bar skeleton-sm"></span>
+      </div>
+      <div class="kpi-value" *ngIf="!(isLoading && !data)">
+        {{ avgLatencyMs !== null ? (avgLatencyMs + 'ms') : '—' }}
+      </div>
+      <div class="kpi-sub">container-to-container</div>
+    </app-card>
+
+    <app-card>
+      <div class="kpi-label">REQUESTS ({{ selectedWindow.toUpperCase() }})</div>
+      <div class="kpi-value" *ngIf="isLoading && !data">
+        <span class="skeleton-bar skeleton-md"></span>
+      </div>
+      <div
+        class="kpi-value"
+        *ngIf="!(isLoading && !data)"
+        [class.code-4xx]="!logVolumeAvailable"
+      >
+        {{ logVolumeAvailable ? (totalRequestsInWindow | number) : 'N/A' }}
+      </div>
+      <div class="kpi-sub">
+        {{ logVolumeAvailable ? ('across ' + subdomainRows.length + ' hosts') : 'log volume not mounted' }}
+      </div>
+    </app-card>
+
+    <app-card>
+      <div class="kpi-label">ERROR RATE ({{ selectedWindow.toUpperCase() }})</div>
+      <div class="kpi-value" *ngIf="isLoading && !data">
+        <span class="skeleton-bar skeleton-sm"></span>
+      </div>
+      <div
+        class="kpi-value"
+        *ngIf="!(isLoading && !data)"
+        [class.code-4xx]="!logVolumeAvailable"
+        [class.code-5xx]="logVolumeAvailable && total5xxInWindow > 0"
+      >
+        {{ logVolumeAvailable ? errorRatePercent : 'N/A' }}
+      </div>
+      <div class="kpi-sub">
+        <ng-container *ngIf="isLoading && !data">reading nginx_proxy_logs...</ng-container>
+        <ng-container *ngIf="!(isLoading && !data) && logVolumeAvailable">
+          4xx: {{ total4xxInWindow | number }} &middot; 5xx: {{ total5xxInWindow | number }}
+        </ng-container>
+        <ng-container *ngIf="!(isLoading && !data) && !logVolumeAvailable">
+          log volume not mounted
+        </ng-container>
+      </div>
+    </app-card>
+  </div>
+
+  <!-- Subdomain Health & Traffic Matrix -->
+  <app-card>
+    <div class="matrix-header">
+      <div>
+        <h3 class="card-heading">Per-Subdomain Health &amp; Traffic</h3>
+        <p class="card-subtitle">Click any subdomain row to filter recent 4xx/5xx logs below.</p>
+      </div>
+      <div class="matrix-controls">
+        <span class="control-label">WINDOW:</span>
+        <button
+          type="button"
+          class="admin-btn window-btn"
+          [class.active]="selectedWindow === '15m'"
+          (click)="setWindow('15m')"
+        >
+          15m
+        </button>
+        <button
+          type="button"
+          class="admin-btn window-btn"
+          [class.active]="selectedWindow === '1h'"
+          (click)="setWindow('1h')"
+        >
+          1h
+        </button>
+
+        <span class="divider">|</span>
+
+        <span class="control-label">VIEW:</span>
+        <button
+          type="button"
+          class="admin-btn view-btn"
+          [class.active]="viewMode === 'table'"
+          (click)="setViewMode('table')"
+        >
+          TABLE
+        </button>
+        <button
+          type="button"
+          class="admin-btn view-btn"
+          [class.active]="viewMode === 'cards'"
+          (click)="setViewMode('cards')"
+        >
+          CARDS
+        </button>
+      </div>
+    </div>
+
+    <!-- Table View -->
+    <div class="table-wrapper" *ngIf="viewMode === 'table'">
+      <table class="mono-table">
+        <thead>
+          <tr>
+            <th>Subdomain</th>
+            <th>Status</th>
+            <th>Latency</th>
+            <th>Req (15m)</th>
+            <th>Req (1h)</th>
+            <th>2xx ({{ selectedWindow }})</th>
+            <th>4xx ({{ selectedWindow }})</th>
+            <th>5xx ({{ selectedWindow }})</th>
+            <th>Upstream Target</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngIf="isLoading && !data">
+            <td colspan="9" class="empty-cell status-loading">
+              LOADING: Probing internal services and parsing nginx logs...
+            </td>
+          </tr>
+          <tr *ngIf="!(isLoading && !data) && subdomainRows.length === 0">
+            <td colspan="9" class="empty-cell muted-text">No services configured.</td>
+          </tr>
+          <tr
+            *ngFor="let row of subdomainRows"
+            class="clickable-row"
+            [class.row-degraded]="isRowDegraded(row)"
+            [class.row-selected]="hostFilter === row.host"
+            (click)="toggleHostFilter(row.host)"
+          >
+            <td class="bold-cell">{{ row.host }}</td>
+            <td>
+              <span
+                [class.status-up]="row.status === 'UP'"
+                [class.status-down]="row.status === 'DOWN'"
+                [class.muted-text]="row.status === 'N/A'"
+              >
+                {{ row.status }}
+              </span>
+            </td>
+            <td>
+              <ng-container *ngIf="row.latencyMs !== null; else noLatency">
+                <span [class.code-5xx]="row.status === 'DOWN'">
+                  {{ row.latencyMs }}ms<ng-container *ngIf="row.status === 'DOWN' && row.error"> ({{ row.error }})</ng-container>
+                </span>
+              </ng-container>
+              <ng-template #noLatency><span class="muted-text">—</span></ng-template>
+            </td>
+            <td>
+              <ng-container *ngIf="row.window15m; else dashCell">{{ row.window15m.total | number }}</ng-container>
+            </td>
+            <td>
+              <ng-container *ngIf="row.window1h; else dashCell">{{ row.window1h.total | number }}</ng-container>
+            </td>
+            <td>
+              <ng-container *ngIf="getRowActiveWindow(row) as w; else dashCell">
+                <span class="code-2xx">{{ w.status2xx | number }}</span>
+              </ng-container>
+            </td>
+            <td>
+              <ng-container *ngIf="getRowActiveWindow(row) as w; else dashCell">
+                <span [class.code-4xx]="w.status4xx > 0">{{ w.status4xx | number }}</span>
+              </ng-container>
+            </td>
+            <td>
+              <ng-container *ngIf="getRowActiveWindow(row) as w; else dashCell">
+                <span [class.code-5xx]="w.status5xx > 0" [class.bold-cell]="w.status5xx > 0">
+                  {{ w.status5xx | number }}
+                </span>
+              </ng-container>
+            </td>
+            <td class="muted-text">{{ row.upstream }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <ng-template #dashCell><span class="muted-text">—</span></ng-template>
+
+    <!-- Cards View -->
+    <div class="cards-grid" *ngIf="viewMode === 'cards'">
+      <div *ngIf="isLoading && !data" class="empty-cell status-loading">
+        LOADING: Probing internal services and parsing nginx logs...
+      </div>
+      <div
+        *ngFor="let row of subdomainRows"
+        class="service-card"
+        [class.service-card-degraded]="isRowDegraded(row)"
+        [class.service-card-selected]="hostFilter === row.host"
+        (click)="toggleHostFilter(row.host)"
+      >
+        <div class="service-card-top">
+          <span class="bold-cell">{{ row.host }}</span>
+          <span
+            [class.status-up]="row.status === 'UP'"
+            [class.status-down]="row.status === 'DOWN'"
+            [class.muted-text]="row.status === 'N/A'"
+          >
+            {{ row.status }}
+          </span>
+        </div>
+        <div class="service-card-meta">
+          {{ row.upstream }} &middot;
+          {{ row.latencyMs !== null ? (row.latencyMs + 'ms') : '—' }}
+        </div>
+        <div class="service-card-totals">
+          <div>15m: <span class="white-text">{{ row.window15m ? (row.window15m.total | number) : '—' }}</span></div>
+          <div>1h: <span class="white-text">{{ row.window1h ? (row.window1h.total | number) : '—' }}</span></div>
+        </div>
+        <div class="service-card-codes" *ngIf="getRowActiveWindow(row) as w; else noCardCodes">
+          <span>2xx: <span class="code-2xx">{{ w.status2xx | number }}</span></span>
+          <span>4xx: <span [class.code-4xx]="w.status4xx > 0">{{ w.status4xx | number }}</span></span>
+          <span>5xx: <span [class.code-5xx]="w.status5xx > 0">{{ w.status5xx | number }}</span></span>
+        </div>
+        <ng-template #noCardCodes>
+          <div class="service-card-codes muted-text">
+            <span>2xx: —</span>
+            <span>4xx: —</span>
+            <span>5xx: —</span>
+          </div>
+        </ng-template>
+      </div>
+    </div>
+  </app-card>
+
+  <!-- Recent 4xx / 5xx Error Logs -->
+  <app-card>
+    <div class="matrix-header">
+      <div>
+        <h3 class="card-heading">Recent 4xx / 5xx Error Logs</h3>
+        <p class="card-subtitle">
+          Tail of nginx access log mounted read-only from <code>nginx_proxy_logs</code> (no container mutation).
+        </p>
+      </div>
+      <div class="log-filters">
+        <label for="traffic-host-filter" class="control-label">HOST:</label>
+        <select
+          id="traffic-host-filter"
+          class="host-select"
+          [(ngModel)]="hostFilter"
+        >
+          <option value="all">ALL SUBDOMAINS</option>
+          <option *ngFor="let host of availableHosts" [value]="host">{{ host }}</option>
+        </select>
+
+        <div class="code-filter-group">
+          <button
+            type="button"
+            class="admin-btn code-btn"
+            [class.active]="codeFilter === 'all'"
+            (click)="setCodeFilter('all')"
+          >
+            ALL
+          </button>
+          <button
+            type="button"
+            class="admin-btn code-btn"
+            [class.active]="codeFilter === '5xx'"
+            (click)="setCodeFilter('5xx')"
+          >
+            5xx
+          </button>
+          <button
+            type="button"
+            class="admin-btn code-btn"
+            [class.active]="codeFilter === '4xx'"
+            (click)="setCodeFilter('4xx')"
+          >
+            4xx
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="log-scroll">
+      <table class="mono-table">
+        <thead>
+          <tr>
+            <th>Timestamp (UTC)</th>
+            <th>Code</th>
+            <th>Subdomain</th>
+            <th>Request</th>
+            <th>Upstream</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngIf="isLoading && !data">
+            <td colspan="6" class="empty-cell status-loading">
+              LOADING: Reading recent 4xx/5xx entries from {{ logSourcePath }}...
+            </td>
+          </tr>
+          <tr *ngIf="!(isLoading && !data) && data && !logVolumeAvailable">
+            <td colspan="6" class="empty-cell muted-text">
+              No log data available — mount <span class="white-text">nginx_proxy_logs:/var/log/nginx:ro</span> on admin-backend.
+            </td>
+          </tr>
+          <tr *ngIf="!(isLoading && !data) && logVolumeAvailable && filteredErrors.length === 0">
+            <td colspan="6" class="empty-cell muted-text">
+              No matching 4xx/5xx entries in the recent log window.
+            </td>
+          </tr>
+          <tr
+            *ngFor="let entry of filteredErrors"
+            [class.row-degraded]="entry.status >= 500"
+          >
+            <td class="secondary-text">{{ formatUtcTime(entry.timestamp) }}</td>
+            <td>
+              <span
+                class="bold-cell"
+                [class.code-5xx]="entry.status >= 500"
+                [class.code-4xx]="entry.status < 500"
+              >
+                {{ entry.status }}
+              </span>
+            </td>
+            <td>{{ entry.host }}</td>
+            <td>
+              <span class="secondary-text">{{ entry.method }}</span> {{ entry.path }}
+            </td>
+            <td class="muted-text">{{ entry.upstream }}</td>
+            <td>{{ entry.requestTimeMs }}ms</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="logs-footer">
+      <span class="logs-count">
+        <ng-container *ngIf="isLoading && !data">Loading error log tail...</ng-container>
+        <ng-container *ngIf="!(isLoading && !data) && !logVolumeAvailable">Log volume unavailable</ng-container>
+        <ng-container *ngIf="!(isLoading && !data) && logVolumeAvailable">
+          Showing {{ filteredErrors.length }} of {{ totalErrorEntriesCount }} recent error entries
+        </ng-container>
+      </span>
+      <span>POLL: 60s &middot; READ-ONLY</span>
+    </div>
+  </app-card>
+</div>
