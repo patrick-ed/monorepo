@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { AboutComponent } from './about.component';
@@ -5,20 +7,65 @@ import { AboutComponent } from './about.component';
 describe('AboutComponent', () => {
   let component: AboutComponent;
   let fixture: ComponentFixture<AboutComponent>;
+  let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
-      imports: [AboutComponent]
+      imports: [AboutComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
     })
     .compileComponents();
 
+    httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AboutComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+
+    const visitReq = httpMock.expectOne('/api/v1/stats/visit');
+    expect(visitReq.request.method).toBe('POST');
+    visitReq.flush({ visitors: 312, pings: 1428 });
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+    sessionStorage.clear();
   });
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should display visitor and ping counts and record visit once per session', () => {
+    expect(sessionStorage.getItem('portfolio_visited')).toBe('1');
+    const telemetry = fixture.nativeElement.querySelector('.telemetry-line') as HTMLElement;
+    expect(telemetry).toBeTruthy();
+    expect(telemetry.textContent).toContain('312 visitors');
+    expect(telemetry.textContent).toContain('1,428 pings');
+
+    // Subsequent mount in the same session should GET /api/v1/stats instead of POST /visit
+    const secondFixture = TestBed.createComponent(AboutComponent);
+    secondFixture.detectChanges();
+    const statsReq = httpMock.expectOne('/api/v1/stats');
+    expect(statsReq.request.method).toBe('GET');
+    statsReq.flush({ visitors: 312, pings: 1428 });
+    secondFixture.destroy();
+  });
+
+  it('should send a ping and increment the displayed ping count', () => {
+    const pingBtn = fixture.nativeElement.querySelector('.ping-link') as HTMLButtonElement;
+    expect(pingBtn.textContent?.trim()).toBe('ping');
+
+    pingBtn.click();
+    const pingReq = httpMock.expectOne('/api/v1/ping');
+    expect(pingReq.request.method).toBe('GET');
+    pingReq.flush({ response: 'Pong' });
+    fixture.detectChanges();
+
+    expect(component.pings).toBe(1429);
+    expect(pingBtn.textContent?.trim()).toBe('pong');
+    expect(pingBtn.disabled).toBeTrue();
   });
 
   it('should return "Less than a year" before the first anniversary', () => {

@@ -1,11 +1,16 @@
-import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
+import { Component, Inject, OnDestroy, OnInit, PLATFORM_ID, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { CardComponent } from '../../core/components/card/card.component';
+import { SiteStats, SiteStatsService } from '../../core/services/site-stats.service';
 
 interface SocialLink {
   name: string,
   link: string,
 }
+
+const VISIT_SESSION_KEY = 'portfolio_visited';
+const PING_COOLDOWN_MS = 1400;
 
 @Component({
   selector: 'app-about',
@@ -16,10 +21,100 @@ interface SocialLink {
   templateUrl: './about.component.html',
   styleUrl: './about.component.scss'
 })
-export class AboutComponent {
+export class AboutComponent implements OnInit, OnDestroy {
+  private readonly siteStatsService = inject(SiteStatsService);
   private readonly birthDate = new Date('2006-04-25');
   private readonly joinYear = 2024;
   private readonly joinMonth = 8; // September (0-indexed)
+
+  private statsSub: Subscription | null = null;
+  private pingSub: Subscription | null = null;
+  private pingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  statsLoaded = false;
+  visitors = 0;
+  pings = 0;
+  pingCooldown = false;
+
+  constructor(@Inject(PLATFORM_ID) private readonly platformId: Object) {}
+
+  ngOnInit(): void {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+
+    const alreadyVisited = this.hasRecordedVisit();
+    const request$ = alreadyVisited
+      ? this.siteStatsService.getStats()
+      : this.siteStatsService.recordVisit();
+
+    this.statsSub = request$.subscribe({
+      next: (stats: SiteStats) => {
+        this.visitors = stats.visitors;
+        this.pings = stats.pings;
+        this.statsLoaded = true;
+        if (!alreadyVisited) {
+          this.markVisitRecorded();
+        }
+      },
+      error: () => {
+        // Fail quietly if backend telemetry is unreachable
+      },
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.statsSub?.unsubscribe();
+    this.pingSub?.unsubscribe();
+    if (this.pingTimer !== null) {
+      clearTimeout(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  sendPing(): void {
+    if (this.pingCooldown) {
+      return;
+    }
+
+    this.pingCooldown = true;
+    this.pingSub?.unsubscribe();
+    this.pingSub = this.siteStatsService.sendPing().subscribe({
+      next: () => {
+        this.pings += 1;
+        this.schedulePingReset();
+      },
+      error: () => {
+        this.pingCooldown = false;
+      },
+    });
+  }
+
+  private schedulePingReset(): void {
+    if (this.pingTimer !== null) {
+      clearTimeout(this.pingTimer);
+    }
+    this.pingTimer = setTimeout(() => {
+      this.pingCooldown = false;
+      this.pingTimer = null;
+    }, PING_COOLDOWN_MS);
+  }
+
+  private hasRecordedVisit(): boolean {
+    try {
+      return sessionStorage.getItem(VISIT_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private markVisitRecorded(): void {
+    try {
+      sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage quota/privacy restrictions
+    }
+  }
 
   get age(): number {
     const today = new Date();
