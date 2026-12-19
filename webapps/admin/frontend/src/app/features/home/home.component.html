@@ -1,15 +1,28 @@
 <div class="home-page">
     <div class="home-body">
       <app-card class="portfolio-banner">Portfolio <a href="https://portfolio.patrickdd.com/">here</a>!</app-card>
+
+      @if (systemError) {
+        <div class="system-error-card" [class.warning]="systemError.severity === 'warning'" role="alert">
+          <span>{{ systemError.message }}</span>
+          <button type="button" class="dismiss-btn" (click)="clearSystemError()" aria-label="Dismiss error">[x]</button>
+        </div>
+      }
+
         @if (loggedIn && !verifiedOtp) {
             <app-otp
-                submitLabel="Login"
+                [errorMessage]="otpError"
+                [loading]="isSubmitting"
+                (formChange)="clearOtpError()"
+                (back)="handleBackToLogin()"
                 (formSubmit)="handleOtp($event)">
             </app-otp>
         }
         @else {
             <app-auth
-                submitLabel="Login"
+                [errorMessage]="loginError"
+                [loading]="isSubmitting"
+                (formChange)="clearLoginError()"
                 (formSubmit)="handleLogin($event)">
             </app-auth>
         }

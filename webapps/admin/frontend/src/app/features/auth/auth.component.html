@@ -5,7 +5,12 @@
         id="username" 
         type="text" 
         formControlName="username"
-        placeholder="username">
+        placeholder="username"
+        [class.input-error]="usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)"
+        (input)="onInput()">
+        @if (usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)) {
+            <span class="field-error">username is required</span>
+        }
     </div>
 
     <div [class]="'form-field'">
@@ -13,11 +18,24 @@
         id="password" 
         type="password" 
         formControlName="password"
-        placeholder="password">
+        placeholder="password"
+        [class.input-error]="(passwordControl.invalid && (passwordControl.dirty || passwordControl.touched)) || !!errorMessage"
+        (input)="onInput()">
+        @if (passwordControl.invalid && (passwordControl.dirty || passwordControl.touched)) {
+            @if (passwordControl.hasError('required')) {
+                <span class="field-error">password is required</span>
+            } @else if (passwordControl.hasError('minlength')) {
+                <span class="field-error">must be at least 6 characters</span>
+            }
+        }
     </div>
 
-    <button type="submit" [disabled]="authForm.invalid">
-        login
+    @if (errorMessage) {
+        <div class="inline-error" role="alert">{{ errorMessage }}</div>
+    }
+
+    <button type="submit" [disabled]="authForm.invalid || loading">
+        {{ loading ? 'logging in...' : 'login' }}
     </button>
 
 </form>

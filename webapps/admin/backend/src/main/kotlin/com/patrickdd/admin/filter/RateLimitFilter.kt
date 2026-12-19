@@ -36,7 +36,8 @@ class RateLimitFilter : OncePerRequestFilter() {
             filterChain.doFilter(request, response)
         } else {
             response.status = 429
-            response.writer.write("Too Many Requests")
+            response.contentType = "application/json"
+            response.writer.write("""{"error":"Too Many Requests"}""")
         }
     }
 

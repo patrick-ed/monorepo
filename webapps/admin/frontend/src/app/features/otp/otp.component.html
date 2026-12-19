@@ -3,13 +3,27 @@
     <div [class]="'form-field'">
         <input 
         id="otp" 
-        type="string" 
+        type="text" 
+        inputmode="numeric"
         formControlName="otp"
         placeholder="6-digit otp"
-        maxlength="6">
+        maxlength="6"
+        [class.input-error]="(otpControl.invalid && (otpControl.dirty || otpControl.touched)) || !!errorMessage"
+        (input)="onInput()">
+        @if (otpControl.invalid && (otpControl.dirty || otpControl.touched)) {
+            <span class="field-error">enter a 6-digit numeric otp</span>
+        }
     </div>
 
-    <button type="submit" [disabled]="otpForm.invalid">
-        login
+    @if (errorMessage) {
+        <div class="inline-error" role="alert">{{ errorMessage }}</div>
+    }
+
+    <button type="submit" [disabled]="otpForm.invalid || loading">
+        {{ loading ? 'verifying...' : 'login' }}
+    </button>
+
+    <button type="button" class="back-link" (click)="onBack()">
+        ← back
     </button>
 </form>
