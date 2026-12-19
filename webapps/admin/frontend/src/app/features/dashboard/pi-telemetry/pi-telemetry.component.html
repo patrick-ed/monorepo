@@ -1,0 +1,316 @@
+<section class="telemetry-section" aria-labelledby="telemetry-heading">
+  <!-- Section Header Bar -->
+  <div class="telemetry-header">
+    <div class="telemetry-title-group">
+      <h2 id="telemetry-heading" class="section-title">&gt; PI HOST TELEMETRY</h2>
+      <span
+        class="overall-badge"
+        [ngClass]="'badge-' + overallBadge.severity"
+        data-testid="overall-badge"
+      >
+        {{ overallBadge.text }}
+      </span>
+      <span class="host-meta" *ngIf="telemetry">
+        {{ telemetry.hostname }} · {{ telemetry.cpuCores }} cores · {{ telemetry.kernelVersion }}
+      </span>
+    </div>
+
+    <div class="telemetry-controls">
+      <span class="last-updated">{{ lastUpdatedText }}</span>
+      <button
+        type="button"
+        class="admin-btn"
+        [class.btn-muted]="!autoPollEnabled"
+        (click)="toggleAutoPoll()"
+        title="Toggle 15s auto-polling"
+      >
+        {{ autoPollEnabled ? 'AUTO: 15s' : 'AUTO: OFF' }}
+      </button>
+      <button
+        type="button"
+        class="admin-btn"
+        [disabled]="isRefreshing"
+        (click)="refresh()"
+        data-testid="refresh-btn"
+      >
+        [Refresh]
+      </button>
+    </div>
+  </div>
+
+  <!-- Dynamic Alert Banner -->
+  <div
+    *ngIf="activeAlert as alert"
+    class="system-error-card"
+    [class.warning]="alert.severity === 'warning'"
+    role="alert"
+    data-testid="telemetry-alert"
+  >
+    <span>{{ alert.message }}</span>
+    <button
+      *ngIf="alert.retryable"
+      type="button"
+      class="admin-btn retry-btn"
+      (click)="refresh()"
+    >
+      [Retry]
+    </button>
+    <button
+      *ngIf="!alert.retryable"
+      type="button"
+      class="dismiss-btn"
+      (click)="dismissAlert()"
+      aria-label="Dismiss alert"
+    >
+      [x]
+    </button>
+  </div>
+
+  <!-- Telemetry Cards Grid -->
+  <div class="telemetry-grid">
+    <!-- 1. CPU Temperature Card -->
+    <app-card class="telemetry-card" [ngClass]="tempMeta.cardClass">
+      <div class="card-top-row">
+        <span class="metric-label">CPU TEMPERATURE</span>
+        <span class="metric-status" [ngClass]="'status-' + tempMeta.severity">
+          {{ tempMeta.label }}
+        </span>
+      </div>
+
+      <div class="temp-value" [ngClass]="'status-' + tempMeta.severity" data-testid="temp-value">
+        <ng-container *ngIf="isLoading && !telemetry; else tempLoaded">
+          --.- °C
+        </ng-container>
+        <ng-template #tempLoaded>
+          {{
+            telemetry?.cpuTempCelsius !== null && telemetry?.cpuTempCelsius !== undefined
+              ? (telemetry!.cpuTempCelsius! | number: '1.1-1') + ' °C'
+              : 'N/A'
+          }}
+        </ng-template>
+      </div>
+
+      <div class="ascii-bar" [ngClass]="'bar-' + tempMeta.severity">
+        {{ buildAsciiBar(telemetry?.cpuTempCelsius) }}
+      </div>
+
+      <hr class="section-divider" />
+      <div class="card-footer">
+        <span>&lt;65°C <span class="status-ok">OK</span></span>
+        <span>65–79°C <span class="status-warn">WARN</span></span>
+        <span>≥80°C <span class="status-crit">CRIT</span></span>
+      </div>
+    </app-card>
+
+    <!-- 2. CPU Load Average Card -->
+    <app-card class="telemetry-card" [ngClass]="loadMeta.cardClass">
+      <div class="card-top-row">
+        <span class="metric-label">CPU LOAD AVERAGE</span>
+        <span class="metric-status" [ngClass]="'status-' + loadMeta.severity">
+          {{ loadMeta.label }}
+        </span>
+      </div>
+
+      <div class="load-grid">
+        <div class="load-box">
+          <div class="load-window">1m</div>
+          <div
+            class="load-value"
+            [ngClass]="'status-' + loadMeta.severity"
+            data-testid="load-1m"
+          >
+            <ng-container *ngIf="isLoading && !telemetry; else load1mLoaded">--.--</ng-container>
+            <ng-template #load1mLoaded>
+              {{
+                telemetry?.loadAverage
+                  ? (telemetry!.loadAverage!.oneMinute | number: '1.2-2')
+                  : 'N/A'
+              }}
+            </ng-template>
+          </div>
+        </div>
+
+        <div class="load-box">
+          <div class="load-window">5m</div>
+          <div class="load-value" [class.text-muted]="!telemetry?.loadAverage">
+            <ng-container *ngIf="isLoading && !telemetry; else load5mLoaded">--.--</ng-container>
+            <ng-template #load5mLoaded>
+              {{
+                telemetry?.loadAverage
+                  ? (telemetry!.loadAverage!.fiveMinutes | number: '1.2-2')
+                  : 'N/A'
+              }}
+            </ng-template>
+          </div>
+        </div>
+
+        <div class="load-box">
+          <div class="load-window">15m</div>
+          <div class="load-value" [class.text-muted]="!telemetry?.loadAverage">
+            <ng-container *ngIf="isLoading && !telemetry; else load15mLoaded">--.--</ng-container>
+            <ng-template #load15mLoaded>
+              {{
+                telemetry?.loadAverage
+                  ? (telemetry!.loadAverage!.fifteenMinutes | number: '1.2-2')
+                  : 'N/A'
+              }}
+            </ng-template>
+          </div>
+        </div>
+      </div>
+
+      <hr class="section-divider" />
+      <div class="card-footer">
+        <span>CORES: {{ telemetry ? telemetry.cpuCores : '--' }}</span>
+        <span>1m UTIL: {{ loadUtilPercent }}</span>
+      </div>
+    </app-card>
+
+    <!-- 3. Memory & Swap Card -->
+    <app-card class="telemetry-card" [ngClass]="ramMeta.cardClass">
+      <div class="card-top-row">
+        <span class="metric-label">RAM &amp; SWAP</span>
+        <span class="metric-status" [ngClass]="'status-' + ramMeta.severity">
+          {{ ramMeta.label }}
+        </span>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>RAM</span>
+          <span class="bar-detail">
+            <ng-container *ngIf="isLoading && !telemetry; else ramDetailLoaded">
+              -- / -- GiB
+            </ng-container>
+            <ng-template #ramDetailLoaded>
+              {{
+                telemetry?.memory
+                  ? formatGiB(telemetry!.memory!.usedBytes, 2) +
+                    ' / ' +
+                    formatGiB(telemetry!.memory!.totalBytes, 2) +
+                    ' GiB'
+                  : 'N/A'
+              }}
+            </ng-template>
+          </span>
+        </div>
+        <div class="ascii-bar" [ngClass]="'bar-' + ramMeta.severity">
+          {{ buildAsciiBar(telemetry?.memory?.usedPercent) }}
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>SWAP</span>
+          <span class="bar-detail">
+            <ng-container *ngIf="isLoading && !telemetry; else swapDetailLoaded">
+              -- / -- GiB
+            </ng-container>
+            <ng-template #swapDetailLoaded>
+              {{
+                telemetry?.memory
+                  ? formatGiB(telemetry!.memory!.swapUsedBytes, 2) +
+                    ' / ' +
+                    formatGiB(telemetry!.memory!.swapTotalBytes, 2) +
+                    ' GiB'
+                  : 'N/A'
+              }}
+            </ng-template>
+          </span>
+        </div>
+        <div class="ascii-bar" [ngClass]="'bar-' + swapMeta.severity">
+          {{ buildAsciiBar(telemetry?.memory?.swapUsedPercent) }}
+        </div>
+      </div>
+
+      <hr class="section-divider" />
+      <div class="card-footer">
+        <span>
+          Available RAM:
+          {{
+            telemetry?.memory
+              ? formatGiB(telemetry!.memory!.availableBytes, 2) + ' GiB'
+              : isLoading && !telemetry
+                ? '-- GiB'
+                : 'N/A'
+          }}
+        </span>
+      </div>
+    </app-card>
+
+    <!-- 4. SD Card Disk Usage Card -->
+    <app-card class="telemetry-card" [ngClass]="diskMeta.cardClass">
+      <div class="card-top-row">
+        <span class="metric-label">SD CARD DISK ({{ telemetry?.disk?.path || '/' }})</span>
+        <span class="metric-status" [ngClass]="'status-' + diskMeta.severity">
+          {{ diskMeta.label }}
+        </span>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>ROOT FS</span>
+          <span class="bar-detail">
+            <ng-container *ngIf="isLoading && !telemetry; else diskDetailLoaded">
+              -- / -- GiB
+            </ng-container>
+            <ng-template #diskDetailLoaded>
+              {{
+                telemetry?.disk
+                  ? formatGiB(telemetry!.disk!.usedBytes, 1) +
+                    ' / ' +
+                    formatGiB(telemetry!.disk!.totalBytes, 1) +
+                    ' GiB'
+                  : 'N/A'
+              }}
+            </ng-template>
+          </span>
+        </div>
+        <div class="ascii-bar" [ngClass]="'bar-' + diskMeta.severity">
+          {{ buildAsciiBar(telemetry?.disk?.usedPercent) }}
+        </div>
+      </div>
+
+      <hr class="section-divider divider-spaced" />
+      <div class="card-footer">
+        <span>
+          FREE:
+          {{
+            telemetry?.disk
+              ? formatGiB(telemetry!.disk!.freeBytes, 1) + ' GiB'
+              : isLoading && !telemetry
+                ? '-- GiB'
+                : 'N/A'
+          }}
+        </span>
+        <span>WARN ≥80% · CRIT ≥90%</span>
+      </div>
+    </app-card>
+  </div>
+
+  <!-- 5. Host Uptime & Collection Metadata Strip -->
+  <app-card class="telemetry-card uptime-card" [class.card-muted]="!!apiError && !telemetry">
+    <div class="uptime-strip">
+      <div>
+        <span class="metric-label uptime-label">HOST UPTIME:</span>
+        <span
+          class="uptime-value"
+          [class.status-loading]="isLoading && !telemetry"
+          [class.status-crit]="!!apiError && !telemetry"
+          data-testid="uptime-value"
+        >
+          <ng-container *ngIf="isLoading && !telemetry; else uptimeLoaded">
+            Loading telemetry...
+          </ng-container>
+          <ng-template #uptimeLoaded>
+            {{ telemetry?.uptimeFormatted || 'Unavailable' }}
+          </ng-template>
+        </span>
+      </div>
+      <div class="uptime-meta">
+        <span>SOURCE: /proc + /sys/class/thermal</span>
+        <span>COLLECTED: {{ telemetry?.collectedAt || (isLoading ? '--' : 'N/A') }}</span>
+      </div>
+    </div>
+  </app-card>
+</section>

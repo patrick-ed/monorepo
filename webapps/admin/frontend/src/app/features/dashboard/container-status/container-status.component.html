@@ -1,0 +1,217 @@
+<section class="container-status-section" aria-label="Container status and metrics">
+  <!-- Header & Controls Card -->
+  <app-card>
+    <div class="header-row">
+      <div class="title-group">
+        <div class="title-line">
+          <h2 class="section-title">CONTAINERS // STATUS</h2>
+          <span class="readonly-badge">[read-only]</span>
+        </div>
+        <p class="subtitle">
+          host containers via <code>docker-socket-proxy:2375</code> &middot; mutations disabled
+        </p>
+      </div>
+
+      <div class="controls-group">
+        @if (lastSyncedAt) {
+          <span class="meta-text">synced: {{ lastSyncedAt | date: 'HH:mm:ss' }}</span>
+          <span class="meta-divider">|</span>
+        }
+        <span class="meta-text">poll: 30s</span>
+        <button
+          type="button"
+          class="admin-btn"
+          [disabled]="loading || refreshing"
+          (click)="manualRefresh()"
+          data-testid="refresh-btn"
+        >
+          {{ refreshing ? 'refreshing...' : '[refresh]' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Summary Strip & Stack Filter Tabs -->
+    <div class="toolbar-row">
+      <div class="summary-strip" data-testid="summary-strip">
+        @if (loading) {
+          <span class="status-restarting">● LOADING CONTAINERS...</span>
+        } @else if (error && containers.length === 0) {
+          <span class="status-exited">● PROXY UNREACHABLE</span>
+          <span class="meta-muted">0 containers reported</span>
+        } @else {
+          <span>total: <strong>{{ summary.total }}</strong></span>
+          <span class="status-running">RUNNING: {{ summary.running }}</span>
+          <span [class]="summary.restarting > 0 ? 'status-restarting' : 'meta-muted'">
+            RESTARTING: {{ summary.restarting }}
+          </span>
+          <span [class]="summary.exited > 0 ? 'status-exited' : 'meta-muted'">
+            EXITED: {{ summary.exited }}
+          </span>
+          <span class="meta-divider">|</span>
+          <span class="meta-text">cpu: <strong class="metric-strong">{{ summary.totalCpuPercent | number: '1.1-1' }}%</strong></span>
+          <span class="meta-text">mem: <strong class="metric-strong">{{ summary.totalMemMb }} MB</strong></span>
+        }
+      </div>
+
+      @if (!loading && availableStacks.length > 1) {
+        <div class="stack-filters" role="group" aria-label="Filter by compose stack">
+          <span class="meta-muted">stack:</span>
+          @for (stack of availableStacks; track stack) {
+            <button
+              type="button"
+              class="admin-btn"
+              [class.active]="selectedStack === stack"
+              [class.inactive]="selectedStack !== stack"
+              (click)="selectStack(stack)"
+              [attr.data-testid]="'stack-tab-' + stack"
+            >
+              {{ stack }}
+            </button>
+          }
+        </div>
+      }
+    </div>
+  </app-card>
+
+  <!-- Error Banner (503 / Network / Rate Limit) -->
+  @if (error) {
+    <div
+      class="system-error-card"
+      [class.warning]="error.severity === 'warning'"
+      role="alert"
+      data-testid="error-banner"
+    >
+      <div>
+        <div class="banner-title">
+          [{{ error.status ?? 'ERR' }}] {{ errorDetail ? (errorDetail | uppercase) : 'CONTAINER TELEMETRY UNAVAILABLE' }}
+        </div>
+        <div>{{ error.message }}</div>
+      </div>
+      <button type="button" class="admin-btn" (click)="manualRefresh()" data-testid="retry-btn">
+        [retry]
+      </button>
+    </div>
+  }
+
+  <!-- Degraded Banner -->
+  @if (!loading && !error && degradedContainers.length > 0) {
+    <div class="system-error-card warning" role="status" data-testid="degraded-banner">
+      <div>
+        <span class="banner-title">[DEGRADED]</span>
+        {{ degradedContainers.length }} container(s) are not in <code>RUNNING</code> state.
+      </div>
+    </div>
+  }
+
+  <!-- Loading Skeletons -->
+  @if (loading) {
+    <app-card>
+      <div class="stack-header">
+        <span class="stack-name">FETCHING TELEMETRY</span>
+        <span class="status-restarting">loading...</span>
+      </div>
+      <div class="skeleton-group">
+        <div class="skeleton-line full"></div>
+        <div class="skeleton-line wide"></div>
+        <div class="skeleton-line medium"></div>
+      </div>
+    </app-card>
+  }
+
+  <!-- Empty / Unavailable State -->
+  @if (!loading && stackGroups.length === 0) {
+    <app-card>
+      <div class="empty-state">
+        <p class="empty-title">
+          {{ error ? 'NO CONTAINER TELEMETRY AVAILABLE' : 'NO CONTAINERS FOUND' }}
+        </p>
+        <p class="meta-muted">
+          {{ error
+            ? 'Waiting for docker-socket-proxy:2375 to respond. Other dashboard widgets remain unaffected.'
+            : 'No containers matched the selected filter.' }}
+        </p>
+      </div>
+    </app-card>
+  }
+
+  <!-- Stack Group Cards -->
+  @if (!loading && stackGroups.length > 0) {
+    @for (group of stackGroups; track group.stack) {
+      <app-card>
+        <div class="stack-header">
+          <div class="stack-title-group">
+            <h3 class="stack-name">{{ group.stack }}</h3>
+          </div>
+          <div class="stack-meta">
+            <span [class]="group.allRunning ? 'status-running' : 'status-restarting'">
+              {{ group.runningCount }}/{{ group.containers.length }} running
+            </span>
+            <span class="readonly-badge">[read-only]</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="container-table">
+            <thead>
+              <tr>
+                <th>Container</th>
+                <th>State</th>
+                <th>Uptime</th>
+                <th>Restarts</th>
+                <th>CPU %</th>
+                <th>Memory</th>
+                <th>Image Tag</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (c of group.containers; track c.id) {
+                <tr [class]="getRowClass(c.state)">
+                  <td class="col-name">{{ c.name }}</td>
+                  <td class="nowrap">
+                    <span [class]="getStateClass(c.state)">{{ c.state }}</span>
+                  </td>
+                  <td class="nowrap meta-text">{{ c.uptime }}</td>
+                  <td class="nowrap">
+                    @if (c.restarts > 0) {
+                      <span [class]="c.restarts >= 4 ? 'restart-critical' : 'restart-alert'">
+                        {{ c.restarts }}
+                      </span>
+                    } @else {
+                      <span class="meta-muted">0</span>
+                    }
+                  </td>
+                  <td class="nowrap">
+                    <span>{{ c.cpuPercent | number: '1.1-1' }}%</span>
+                    <span class="metric-bar-track">
+                      <span
+                        class="metric-bar-fill"
+                        [ngClass]="getBarLevel(getClampedPercent(c.cpuPercent))"
+                        [style.width.%]="getClampedPercent(c.cpuPercent)"
+                      ></span>
+                    </span>
+                  </td>
+                  <td class="nowrap">
+                    <span>{{ c.memMb }} MB</span>
+                    @if (c.memLimitMb > 0) {
+                      <span class="mem-limit"> / {{ c.memLimitMb }} MB</span>
+                      <span class="metric-bar-track">
+                        <span
+                          class="metric-bar-fill"
+                          [ngClass]="getBarLevel(getMemoryPercent(c))"
+                          [style.width.%]="getMemoryPercent(c)"
+                        ></span>
+                      </span>
+                    }
+                  </td>
+                  <td class="nowrap meta-text" [title]="c.image">
+                    <code>{{ formatShortImage(c.image) }}</code>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-card>
+    }
+  }
+</section>

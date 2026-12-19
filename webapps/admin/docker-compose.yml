@@ -27,12 +27,41 @@ services:
       - EMAIL_PASSWORD=${EMAIL_PASSWORD}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_EXPIRATION=${JWT_EXPIRATION}
+      - DOCKER_PROXY_URL=${DOCKER_PROXY_URL:-http://docker-socket-proxy:2375}
+      - NGINX_ACCESS_LOG_PATH=${NGINX_ACCESS_LOG_PATH:-/var/log/nginx/access.log}
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys/class/thermal:/host/sys/class/thermal:ro
+      - nginx_proxy_logs:/var/log/nginx:ro
     depends_on:
       admin-db:
         condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
     networks:
       - internal_network
       - shared_network_ref
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: admin-docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - INFO=1
+      - POST=0
+      - ALLOW_START=0
+      - ALLOW_STOP=0
+      - ALLOW_RESTARTS=0
+      - EXEC=0
+      - IMAGES=0
+      - VOLUMES=0
+      - NETWORKS=0
+      - AUTH=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal_network
 
   admin-db:
     image: postgres:17
@@ -61,3 +90,5 @@ networks:
 
 volumes:
   admin_db_data:
+  nginx_proxy_logs:
+    external: true

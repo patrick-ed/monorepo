@@ -29,3 +29,4 @@ networks:
 
 volumes:
   nginx_proxy_logs:
+    name: nginx_proxy_logs

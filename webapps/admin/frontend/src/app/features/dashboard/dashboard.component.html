@@ -1,31 +1,27 @@
-
 <div class="dashboard-page">
-    <div class="header">
-        <app-card>
-            <h3>Welcome</h3>
-        </app-card>
-    </div>
-    <div class="webapp-list">
-        <app-card>
-            <h3>webapp 1</h3>
-            <p>[controls here]</p>
-        </app-card>
-        
-        <app-card>
-            <h3>webapp 2</h3>
-            <p>[controls here]</p>
-        </app-card>
-        
-        <app-card>
-            <h3>webapp 3</h3>
-            <p>[controls here]</p>
-        </app-card>
-        
-        <app-card>
-            <h3>webapp 3</h3>
-            <p>[controls here]</p>
-        </app-card>
-    </div>
+  <header class="dashboard-header">
+    <app-card>
+      <div class="header-row">
+        <div class="header-title">
+          <h1>ADMIN // TELEMETRY</h1>
+          <p class="header-subtitle">read-only host, container &amp; traffic overview</p>
+        </div>
+        <span class="readonly-tag">[READ-ONLY]</span>
+      </div>
+    </app-card>
+  </header>
+
+  <main class="dashboard-sections">
+    <section class="dashboard-section" aria-label="Pi Host Telemetry">
+      <app-pi-telemetry></app-pi-telemetry>
+    </section>
+
+    <section class="dashboard-section" aria-label="Container Status">
+      <app-container-status></app-container-status>
+    </section>
+
+    <section class="dashboard-section" aria-label="Service Health and Nginx Traffic">
+      <app-traffic-health></app-traffic-health>
+    </section>
+  </main>
 </div>
-
-
