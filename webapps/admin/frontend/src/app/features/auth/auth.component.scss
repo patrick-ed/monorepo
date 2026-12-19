@@ -41,6 +41,24 @@ input:focus {
     border-color: #fff;
 }
 
+input.input-error {
+    border-color: #dc3545;
+}
+
+.field-error {
+    color: #ff6b78;
+    font-size: 0.75rem;
+    margin-top: 4px;
+}
+
+.inline-error {
+    color: #ff6b78;
+    font-size: 0.8125rem;
+    border-left: 2px solid #dc3545;
+    padding-left: 10px;
+    line-height: 1.45;
+}
+
 button {
     margin-top: 10px;
     padding: 12px;

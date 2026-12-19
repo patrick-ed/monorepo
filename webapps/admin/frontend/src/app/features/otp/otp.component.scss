@@ -8,9 +8,9 @@
     flex-direction: column;
     gap: 1rem;
     max-width: 400px;
-    margin: 40px auto;
+    margin: 0.5rem auto;
     background-color: #000;
-    border: 1px solid #fff;
+    border: 0.1rem solid #fff;
     padding: 32px;
     border-radius: 4px;
 }
@@ -41,7 +41,25 @@ input:focus {
     border-color: #fff;
 }
 
-button {
+input.input-error {
+    border-color: #dc3545;
+}
+
+.field-error {
+    color: #ff6b78;
+    font-size: 0.75rem;
+    margin-top: 4px;
+}
+
+.inline-error {
+    color: #ff6b78;
+    font-size: 0.8125rem;
+    border-left: 2px solid #dc3545;
+    padding-left: 10px;
+    line-height: 1.45;
+}
+
+button[type="submit"] {
     margin-top: 10px;
     padding: 12px;
     font-size: 1rem;
@@ -55,13 +73,29 @@ button {
     transition: background-color 0.2s, color 0.2s;
 }
 
-button:hover:not(:disabled) {
+button[type="submit"]:hover:not(:disabled) {
     background-color: #fff;
     color: #000;
 }
 
-button:disabled {
+button[type="submit"]:disabled {
     border-color: #555;
     color: #555;
     cursor: not-allowed;
+}
+
+.back-link {
+    background: transparent;
+    border: none;
+    color: #b0b0b0;
+    font-family: inherit;
+    font-size: 0.75rem;
+    text-decoration: underline;
+    text-align: left;
+    padding: 0;
+    cursor: pointer;
+}
+
+.back-link:hover {
+    color: #fff;
 }
