@@ -28,7 +28,7 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - JWT_EXPIRATION=${JWT_EXPIRATION}
       - DOCKER_PROXY_URL=${DOCKER_PROXY_URL:-http://docker-socket-proxy:2375}
-      - NGINX_ACCESS_LOG_PATH=${NGINX_ACCESS_LOG_PATH:-/var/log/nginx/access.log}
+      - NGINX_ACCESS_LOG_PATH=${NGINX_ACCESS_LOG_PATH:-/var/log/nginx/admin-access.log}
     volumes:
       - /proc:/host/proc:ro
       - /sys/class/thermal:/host/sys/class/thermal:ro

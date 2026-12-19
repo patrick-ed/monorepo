@@ -35,7 +35,7 @@ class NginxLogParserService(
 
     @Autowired
     constructor(
-        @Value("\${app.monitoring.nginx-access-log-path:/var/log/nginx/access.log}")
+        @Value("\${app.monitoring.nginx-access-log-path:/var/log/nginx/admin-access.log}")
         logFilePath: String,
         objectMapper: ObjectMapper
     ) : this(

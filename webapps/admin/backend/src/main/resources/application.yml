@@ -43,7 +43,7 @@ app:
   docker:
     proxy-url: ${DOCKER_PROXY_URL:http://docker-socket-proxy:2375}
   monitoring:
-    nginx-access-log-path: ${NGINX_ACCESS_LOG_PATH:/var/log/nginx/access.log}
+    nginx-access-log-path: ${NGINX_ACCESS_LOG_PATH:/var/log/nginx/admin-access.log}
 
 jwt:
   secret: ${JWT_SECRET}
