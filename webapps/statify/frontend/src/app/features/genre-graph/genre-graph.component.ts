@@ -14,7 +14,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import type { LinkObject, NodeObject } from 'three-forcegraph';
 import SpriteText from 'three-spritetext';
-import { GenreGraphData, GenreLink } from '../../core/d3/interfaces';
+import { GenreGraphData, GenreLink, GenreNode } from '../../core/d3/interfaces';
 import { Status } from '../../core/models/result.model';
 import { Artist, TrackDetails, UserData } from '../../core/models/spotify.model';
 import { GeneralUtilsService } from '../../core/services/utils/general-utils.service';
@@ -44,6 +44,7 @@ interface NormalizedTrack {
 export interface EnrichedGenreNode extends NodeObject {
   id: string;
   degree: number;
+  occurrenceCount: number;
   cluster: number;
   color: string;
   val: number;
@@ -77,6 +78,47 @@ const DIM_LINK_COLOR = '#12131a';
 const MAX_SEARCH_RESULTS = 8;
 const MAX_INSPECTOR_NEIGHBORS = 12;
 const MAX_NEIGHBOR_LABELS = 24;
+export const NODE_REL_SIZE = 2.6;
+export const MIN_NODE_VAL = 1;
+export const MAX_NODE_VAL = 14;
+const MIN_OCCURRENCE_LOG_SPAN = 1;
+
+function isPositiveFiniteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function normalizeGenreKey(genre: string): string {
+  return genre.trim().toLowerCase();
+}
+
+export function computeOccurrenceNodeVal(
+  occurrenceCount: number,
+  minCount: number,
+  maxCount: number
+): number {
+  const safeCount =
+    Number.isFinite(occurrenceCount) && occurrenceCount > 0
+      ? occurrenceCount
+      : 0;
+  const safeMin = Number.isFinite(minCount) && minCount > 0 ? minCount : 0;
+  const safeMax = Math.max(
+    safeMin,
+    Number.isFinite(maxCount) && maxCount > 0 ? maxCount : 0
+  );
+
+  if (safeMax <= safeMin) {
+    return MIN_NODE_VAL;
+  }
+
+  const minLog = Math.log1p(safeMin);
+  const maxLog = Math.log1p(safeMax);
+  const logSpan = Math.max(maxLog - minLog, MIN_OCCURRENCE_LOG_SPAN);
+  const ratio = Math.min(
+    1,
+    Math.max(0, (Math.log1p(safeCount) - minLog) / logSpan)
+  );
+  return MIN_NODE_VAL + ratio * (MAX_NODE_VAL - MIN_NODE_VAL);
+}
 
 function resolveEndpointId(
   endpoint: string | number | NodeObject | undefined
@@ -511,6 +553,22 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
   }
 
+  private buildArtistGenreOccurrenceMap(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const artist of this.artistGenres) {
+      const seenForArtist = new Set<string>();
+      for (const rawGenre of artist.genres) {
+        const normalized = normalizeGenreKey(rawGenre);
+        if (!normalized || seenForArtist.has(normalized)) {
+          continue;
+        }
+        seenForArtist.add(normalized);
+        counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
   private processGraphData(rawData: GenreGraphData): void {
     const rawNodes = rawData.nodes ?? [];
     const rawLinks: GenreLink[] = Array.isArray(rawData.links)
@@ -519,10 +577,12 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const validIds = new Set<string>();
     const uniqueNodeIds: string[] = [];
+    const rawNodeById = new Map<string, GenreNode>();
     for (const node of rawNodes) {
       if (node?.id && !validIds.has(node.id)) {
         validIds.add(node.id);
         uniqueNodeIds.push(node.id);
+        rawNodeById.set(node.id, node);
       }
     }
 
@@ -553,10 +613,45 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     });
 
     const clusterById = this.assignDeterministicClusters(sortedIds, adjacency);
-    const maxDegree = Math.max(
-      1,
-      ...sortedIds.map((id) => adjacency.get(id)?.size ?? 0)
-    );
+
+    const artistGenreCounts = this.buildArtistGenreOccurrenceMap();
+    const explicitOrMatchedCounts = new Map<string, number>();
+    let hasAnyOccurrenceMatch = false;
+
+    for (const id of sortedIds) {
+      const rawCount = rawNodeById.get(id)?.count;
+      if (isPositiveFiniteCount(rawCount)) {
+        explicitOrMatchedCounts.set(id, rawCount);
+        hasAnyOccurrenceMatch = true;
+        continue;
+      }
+
+      const artistCount = artistGenreCounts.get(normalizeGenreKey(id)) ?? 0;
+      explicitOrMatchedCounts.set(id, artistCount);
+      if (artistCount > 0) {
+        hasAnyOccurrenceMatch = true;
+      }
+    }
+
+    const occurrenceById = new Map<string, number>();
+    let minOccurrence = Infinity;
+    let maxOccurrence = 0;
+    for (const id of sortedIds) {
+      const degree = adjacency.get(id)?.size ?? 0;
+      const occurrenceCount = hasAnyOccurrenceMatch
+        ? (explicitOrMatchedCounts.get(id) ?? 0)
+        : Math.max(1, degree);
+      occurrenceById.set(id, occurrenceCount);
+      if (occurrenceCount < minOccurrence) {
+        minOccurrence = occurrenceCount;
+      }
+      if (occurrenceCount > maxOccurrence) {
+        maxOccurrence = occurrenceCount;
+      }
+    }
+    if (!Number.isFinite(minOccurrence)) {
+      minOccurrence = 0;
+    }
 
     const hubCount =
       sortedIds.length <= 12
@@ -574,13 +669,18 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     const paletteLen = CONSTELLATION_PALETTE.length;
     const enrichedNodes: EnrichedGenreNode[] = sortedIds.map((id) => {
       const degree = adjacency.get(id)?.size ?? 0;
+      const occurrenceCount = occurrenceById.get(id) ?? 0;
       const cluster = clusterById.get(id) ?? 0;
       const color = CONSTELLATION_PALETTE[cluster % paletteLen];
-      const degreeRatio = degree / maxDegree;
-      const val = 1 + Math.pow(degreeRatio, 0.85) * 5;
+      const val = computeOccurrenceNodeVal(
+        occurrenceCount,
+        minOccurrence,
+        maxOccurrence
+      );
       return {
         id,
         degree,
+        occurrenceCount,
         cluster,
         color,
         val,
@@ -686,7 +786,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
         .showNavInfo(false)
         .enableNodeDrag(false)
         .nodeVal((node) => node.val)
-        .nodeRelSize(2.6)
+        .nodeRelSize(NODE_REL_SIZE)
         .nodeResolution(20)
         .nodeOpacity(0.92)
         .nodeColor((node) => this.getNodeColor(node))
@@ -802,7 +902,7 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
         spriteObj.material.depthWrite = false;
         spriteObj.material.depthTest = false;
       }
-      const nodeRadius = Math.cbrt(node.val) * 2.6;
+      const nodeRadius = Math.cbrt(node.val) * NODE_REL_SIZE;
       spriteObj.position?.set(0, -(nodeRadius + 7), 0);
       this.spriteCache.set(node.id, sprite);
     }
@@ -961,13 +1061,13 @@ export class GenreGraphComponent implements OnInit, AfterViewInit, OnDestroy {
     artists: string[];
     tracks: GenreTrackSummary[];
   } {
-    const target = genreId.toLowerCase();
+    const target = normalizeGenreKey(genreId);
     const matchedArtists: string[] = [];
     const matchedArtistIds = new Set<string>();
     const matchedArtistNames = new Set<string>();
 
     for (const artist of this.artistGenres) {
-      if (artist.genres.some((g) => g.toLowerCase() === target)) {
+      if (artist.genres.some((g) => normalizeGenreKey(g) === target)) {
         if (artist.id) {
           matchedArtistIds.add(artist.id);
         }

@@ -1,7 +1,18 @@
 import { Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, combineLatest, map, Subject, takeUntil, tap } from 'rxjs';
-import { Idle, Result, Status, Success } from '../../core/models/result.model';
+import {
+  BehaviorSubject,
+  catchError,
+  combineLatest,
+  map,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  takeUntil,
+  tap
+} from 'rxjs';
+import { Error as ResultError, Idle, Result, Status, Success } from '../../core/models/result.model';
 import { ArtistDetails, TrackDetails, UserData, UserProfile } from '../../core/models/spotify.model';
 import { ApiService } from '../../core/services/spotify/api.service';
 import { TrackProcessing } from './api/track-processing';
@@ -9,12 +20,23 @@ import { GeneralUtilsService } from '../../core/services/utils/general-utils.ser
 import { LoadItemsInput, TopItemsTimeRange } from '../../core/services/spotify/inputs';
 import { ProcessApi } from './api/process.api';
 import { CommonModule } from '@angular/common';
+import {
+  ArtistGenreBatchProgress,
+  ArtistGenreQuery,
+  ArtistGenresService
+} from '../../core/services/artist-genres.service';
 
 export interface LoadingStep {
   id: string;
   name: string;
   status: Status;
   percentage: number;
+}
+
+interface ResolvedArtistGenres {
+  id: string;
+  name: string;
+  genres: string[];
 }
 
 /**
@@ -35,10 +57,14 @@ export class ProcessComponent implements OnInit, OnDestroy {
   private spotifyApiService = inject(ApiService);
   private processApi = inject(ProcessApi);
   private trackProcessor = inject(TrackProcessing);
+  private artistGenresService = inject(ArtistGenresService);
   private generalUtils = inject(GeneralUtilsService);
 
   private MAX_SAVED_TRACKS = 1000;
   private destroy$ = new Subject<void>();
+  private isDestroyed = false;
+  private finalAggregationStarted = false;
+  private redirectTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
   // Data Streams
   private _userProfile$ = new BehaviorSubject<Result<UserProfile>>(new Idle());
@@ -73,6 +99,11 @@ export class ProcessComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.isDestroyed = true;
+    if (this.redirectTimeoutId !== null) {
+      clearTimeout(this.redirectTimeoutId);
+      this.redirectTimeoutId = null;
+    }
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -105,6 +136,7 @@ export class ProcessComponent implements OnInit, OnDestroy {
     ]).pipe(
       tap(([profile, topTracks, topArtists, savedTracks]) => {
         if (
+          !this.finalAggregationStarted &&
           profile.status === Status.SUCCESS &&
           topTracks.status === Status.SUCCESS &&
           topArtists.status === Status.SUCCESS &&
@@ -128,51 +160,324 @@ export class ProcessComponent implements OnInit, OnDestroy {
     topArtists: ArtistDetails[],
     savedTracks: TrackDetails[]
   ) {
-    this.updateProgress('graph', Status.LOADING, 50);
+    if (this.finalAggregationStarted) {
+      return;
+    }
+    this.finalAggregationStarted = true;
+    this.updateProgress('graph', Status.LOADING, 5);
 
-    const artistIds = this.trackProcessor.fetchArtistIdsByTrackDetails(savedTracks);
+    const artists = this.trackProcessor.fetchArtistsByTrackDetails(savedTracks);
+    let batchCompleted = false;
 
-    this.trackProcessor.fetchArtistDetailsById(this.spotifyApiService, artistIds).subscribe(result => {
-      if (result.status === Status.SUCCESS) {
-        const genreGroups = this.trackProcessor.condenseGenres(result.data);
-        const graphData = this.trackProcessor.prepareGenreData(genreGroups);
-
-        const userData: UserData = {
-          userProfile: profile,
-          topTracks: topTracks,
-          topArtists: topArtists,
-          genreGraphData: graphData
-        };
-
-        const artistGenreMap = new Map<string, { id: string; name: string; genres: string[] }>();
-        for (const artist of [...result.data, ...topArtists]) {
-          if (artist?.id && Array.isArray(artist.genres) && artist.genres.length > 0) {
-            artistGenreMap.set(artist.id, {
-              id: artist.id,
-              name: artist.name,
-              genres: artist.genres
-            });
-          }
+    this.artistGenresService.fetchArtistGenresBatched(artists).pipe(
+      takeUntil(this.destroy$)
+    ).subscribe({
+      next: (progress) => {
+        if (batchCompleted) {
+          return;
         }
 
-        this.generalUtils.saveItemsToLocalStorage('userData', [userData]);
-        this.generalUtils.saveItemsToLocalStorage('savedTracks', savedTracks);
-        this.generalUtils.saveItemsToLocalStorage('genreGraphData', [graphData]);
-        this.generalUtils.saveItemsToLocalStorage('artistGenres', Array.from(artistGenreMap.values()));
+        const clampedPct = Math.max(0, Math.min(100, progress.percentage ?? 0));
+        const scaledPct = Math.round(5 + (clampedPct / 100) * 80);
+        this.updateProgress('graph', Status.LOADING, scaledPct);
 
-        this.updateProgress('graph', Status.SUCCESS, 100);
-
-        // brief delay so the user sees 100% before redirecting
-        setTimeout(() => this.router.navigate(['/dashboard']), 800);
+        if (progress.done) {
+          batchCompleted = true;
+          this.handleBatchLookupComplete(
+            profile,
+            topTracks,
+            topArtists,
+            savedTracks,
+            artists,
+            progress
+          );
+        }
+      },
+      error: (error) => {
+        console.error('Failed to fetch artist genres from backend:', error);
+        if (!batchCompleted) {
+          batchCompleted = true;
+          this.updateProgress('graph', Status.ERROR, 0);
+        }
+      },
+      complete: () => {
+        if (!batchCompleted && !this.isDestroyed) {
+          batchCompleted = true;
+          this.updateProgress('graph', Status.ERROR, 0);
+        }
       }
     });
   }
 
+  private handleBatchLookupComplete(
+    profile: UserProfile,
+    topTracks: TrackDetails[],
+    topArtists: ArtistDetails[],
+    savedTracks: TrackDetails[],
+    artists: ArtistGenreQuery[],
+    progress: ArtistGenreBatchProgress
+  ) {
+    const backendGenresById = progress.genresByArtistId ?? {};
+    const allBackendBatchesFailed =
+      progress.totalBatches > 0 && progress.failedBatches === progress.totalBatches;
+
+    const missedIds = new Set<string>();
+    for (const artist of artists) {
+      if (this.normalizeGenres(backendGenresById[artist.id]).length === 0) {
+        missedIds.add(artist.id);
+      }
+    }
+
+    if (missedIds.size === 0) {
+      if (allBackendBatchesFailed) {
+        this.updateProgress('graph', Status.ERROR, 0);
+        return;
+      }
+
+      this.finalizeGraphData(
+        profile,
+        topTracks,
+        topArtists,
+        savedTracks,
+        artists,
+        backendGenresById,
+        {}
+      );
+      return;
+    }
+
+    this.updateProgress('graph', Status.LOADING, 90);
+    let fallbackHandled = false;
+
+    this.trackProcessor.fetchArtistDetailsById(this.spotifyApiService, missedIds).pipe(
+      catchError((error) => {
+        console.error('Failed to fetch fallback artist details from Spotify:', error);
+        return of(new ResultError(error));
+      }),
+      takeUntil(this.destroy$)
+    ).subscribe({
+      next: (result) => {
+        if (fallbackHandled) {
+          return;
+        }
+
+        if (result.status === Status.LOADING) {
+          this.updateProgress('graph', Status.LOADING, 90);
+          return;
+        }
+
+        if (result.status === Status.ERROR) {
+          fallbackHandled = true;
+          if (allBackendBatchesFailed) {
+            this.updateProgress('graph', Status.ERROR, 0);
+            return;
+          }
+          this.finalizeGraphData(
+            profile,
+            topTracks,
+            topArtists,
+            savedTracks,
+            artists,
+            backendGenresById,
+            {}
+          );
+          return;
+        }
+
+        if (result.status === Status.SUCCESS) {
+          fallbackHandled = true;
+          const fallbackGenresById: Record<string, string[]> = {};
+          const fallbackNamesById: Record<string, string> = {};
+
+          for (const artist of result.data ?? []) {
+            const id = artist?.id?.trim() ?? '';
+            if (!id) {
+              continue;
+            }
+            fallbackGenresById[id] = this.normalizeGenres(artist?.genres);
+            const trimmedName = artist?.name?.trim();
+            if (trimmedName) {
+              fallbackNamesById[id] = trimmedName;
+            }
+          }
+
+          const hasUsableSpotifyGenres = Object.values(fallbackGenresById).some(
+            genres => genres.length > 0
+          );
+
+          if (allBackendBatchesFailed && !hasUsableSpotifyGenres) {
+            this.updateProgress('graph', Status.ERROR, 0);
+            return;
+          }
+
+          this.finalizeGraphData(
+            profile,
+            topTracks,
+            topArtists,
+            savedTracks,
+            artists,
+            backendGenresById,
+            fallbackGenresById,
+            fallbackNamesById
+          );
+        }
+      },
+      error: (error) => {
+        console.error('Unexpected error during Spotify fallback:', error);
+        if (!fallbackHandled) {
+          fallbackHandled = true;
+          if (allBackendBatchesFailed) {
+            this.updateProgress('graph', Status.ERROR, 0);
+          } else {
+            this.finalizeGraphData(
+              profile,
+              topTracks,
+              topArtists,
+              savedTracks,
+              artists,
+              backendGenresById,
+              {}
+            );
+          }
+        }
+      },
+      complete: () => {
+        if (!fallbackHandled && !this.isDestroyed) {
+          fallbackHandled = true;
+          if (allBackendBatchesFailed) {
+            this.updateProgress('graph', Status.ERROR, 0);
+          } else {
+            this.finalizeGraphData(
+              profile,
+              topTracks,
+              topArtists,
+              savedTracks,
+              artists,
+              backendGenresById,
+              {}
+            );
+          }
+        }
+      }
+    });
+  }
+
+  private finalizeGraphData(
+    profile: UserProfile,
+    topTracks: TrackDetails[],
+    topArtists: ArtistDetails[],
+    savedTracks: TrackDetails[],
+    artists: ArtistGenreQuery[],
+    backendGenresById: Record<string, string[]>,
+    fallbackGenresById: Record<string, string[]>,
+    fallbackNamesById: Record<string, string> = {}
+  ) {
+    try {
+      const resolvedById = new Map<string, ResolvedArtistGenres>();
+
+      for (const artist of artists) {
+        const backendGenres = this.normalizeGenres(backendGenresById[artist.id]);
+        const fallbackGenres = this.normalizeGenres(fallbackGenresById[artist.id]);
+        const genres = backendGenres.length > 0 ? backendGenres : fallbackGenres;
+
+        resolvedById.set(artist.id, {
+          id: artist.id,
+          name: artist.name || fallbackNamesById[artist.id] || '',
+          genres
+        });
+      }
+
+      for (const topArtist of topArtists ?? []) {
+        const id = topArtist?.id?.trim() ?? '';
+        if (!id) {
+          continue;
+        }
+        const topArtistGenres = this.normalizeGenres(topArtist?.genres);
+        const topArtistName = topArtist?.name?.trim() ?? '';
+        const existing = resolvedById.get(id);
+
+        if (existing) {
+          const mergedGenres =
+            topArtistGenres.length > 0
+              ? Array.from(new Set([...existing.genres, ...topArtistGenres]))
+              : existing.genres;
+          resolvedById.set(id, {
+            id,
+            name: existing.name || topArtistName,
+            genres: mergedGenres
+          });
+        } else {
+          resolvedById.set(id, {
+            id,
+            name: topArtistName,
+            genres: topArtistGenres
+          });
+        }
+      }
+
+      const resolvedArtists = Array.from(resolvedById.values());
+      const genreGroups = this.trackProcessor.condenseGenres(resolvedArtists);
+      const graphData = this.trackProcessor.prepareGenreData(genreGroups);
+
+      const enrichedTopArtists: ArtistDetails[] = (topArtists ?? []).map(artist => {
+        const id = artist?.id?.trim() ?? '';
+        const resolved = id ? resolvedById.get(id) : undefined;
+        const existingGenres = this.normalizeGenres(artist?.genres);
+        const genres = resolved && resolved.genres.length > 0 ? resolved.genres : existingGenres;
+        return {
+          ...artist,
+          genres
+        };
+      });
+
+      const userData: UserData = {
+        userProfile: profile,
+        topTracks: topTracks,
+        topArtists: enrichedTopArtists,
+        genreGraphData: graphData
+      };
+
+      const artistGenres = resolvedArtists.filter(artist => artist.genres.length > 0);
+
+      this.generalUtils.saveItemsToLocalStorage('userData', [userData]);
+      this.generalUtils.saveItemsToLocalStorage('savedTracks', savedTracks);
+      this.generalUtils.saveItemsToLocalStorage('genreGraphData', [graphData]);
+      this.generalUtils.saveItemsToLocalStorage('artistGenres', artistGenres);
+
+      this.updateProgress('graph', Status.SUCCESS, 100);
+
+      // brief delay so the user sees 100% before redirecting
+      this.redirectTimeoutId = setTimeout(() => {
+        this.redirectTimeoutId = null;
+        this.router.navigate(['/dashboard']);
+      }, 800);
+    } catch (error) {
+      console.error('Failed to finalize genre graph data:', error);
+      this.updateProgress('graph', Status.ERROR, 0);
+    }
+  }
+
+  private normalizeGenres(genres: unknown): string[] {
+    if (!Array.isArray(genres)) {
+      return [];
+    }
+    return genres.filter(
+      (genre): genre is string => typeof genre === 'string' && genre.trim().length > 0
+    );
+  }
+
   private fetchUserProfile() {
     this.updateProgress('profile', Status.LOADING, 50);
-    this.processApi.fetchUserProfile(this.spotifyApiService).subscribe(result => {
+    this.processApi.fetchUserProfile(this.spotifyApiService).pipe(
+      catchError((error) => of(new ResultError(error))),
+      takeUntil(this.destroy$)
+    ).subscribe(result => {
       this._userProfile$.next(result);
-      if (result.status === Status.SUCCESS) this.updateProgress('profile', Status.SUCCESS, 100);
+      if (result.status === Status.SUCCESS) {
+        this.updateProgress('profile', Status.SUCCESS, 100);
+      } else if (result.status === Status.ERROR) {
+        this.updateProgress('profile', Status.ERROR, 0);
+      }
     });
   }
 
@@ -184,12 +489,18 @@ export class ProcessComponent implements OnInit, OnDestroy {
       offset: 0
     };
 
-    this.processApi.fetchUserTopTracks(this.spotifyApiService, loadTopItemsInput).subscribe(result => {
+    this.processApi.fetchUserTopTracks(this.spotifyApiService, loadTopItemsInput).pipe(
+      catchError((error) => of(new ResultError(error))),
+      takeUntil(this.destroy$)
+    ).subscribe(result => {
       if (result.status === Status.SUCCESS) {
         this._userTopTracks$.next(new Success(result.data.items));
         this.updateProgress('top_tracks', Status.SUCCESS, 100);
+      } else if (result.status === Status.ERROR) {
+        this._userTopTracks$.next(result);
+        this.updateProgress('top_tracks', Status.ERROR, 0);
       } else {
-        this._userTopTracks$.next(result as any);
+        this._userTopTracks$.next(result);
       }
     });
   }
@@ -202,15 +513,29 @@ export class ProcessComponent implements OnInit, OnDestroy {
       offset: 0
     };
 
-    this.processApi.fetchUserTopArtists(this.spotifyApiService, loadTopItemsInput).subscribe(result => {
-      if (result.status === Status.SUCCESS) {
-        const artistIds = new Set(result.data.items.map(a => a.id));
-        this.trackProcessor.fetchArtistDetailsById(this.spotifyApiService, artistIds).subscribe(detailsResult => {
-          this._userTopArtists$.next(detailsResult);
-          if (detailsResult.status === Status.SUCCESS) this.updateProgress('top_artists', Status.SUCCESS, 100);
-        });
-      } else {
-        this._userTopArtists$.next(result as any);
+    this.processApi.fetchUserTopArtists(this.spotifyApiService, loadTopItemsInput).pipe(
+      catchError((error) => of(new ResultError(error))),
+      switchMap((result): Observable<Result<ArtistDetails[]>> => {
+        if (result.status === Status.SUCCESS) {
+          const artistIds = new Set(
+            result.data.items.map(a => a.id).filter((id): id is string => Boolean(id))
+          );
+          if (artistIds.size === 0) {
+            return of(new Success<ArtistDetails[]>([]));
+          }
+          return this.trackProcessor.fetchArtistDetailsById(this.spotifyApiService, artistIds).pipe(
+            catchError((error) => of(new ResultError(error)))
+          );
+        }
+        return of(result);
+      }),
+      takeUntil(this.destroy$)
+    ).subscribe(detailsResult => {
+      this._userTopArtists$.next(detailsResult);
+      if (detailsResult.status === Status.SUCCESS) {
+        this.updateProgress('top_artists', Status.SUCCESS, 100);
+      } else if (detailsResult.status === Status.ERROR) {
+        this.updateProgress('top_artists', Status.ERROR, 0);
       }
     });
   }
@@ -224,14 +549,19 @@ export class ProcessComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.processApi.fetchUserSavedTracks(this.spotifyApiService, loadItemsInput).subscribe(result => {
-      if (result.status == Status.SUCCESS) {
+    this.processApi.fetchUserSavedTracks(this.spotifyApiService, loadItemsInput).pipe(
+      catchError((error) => of(new ResultError(error))),
+      takeUntil(this.destroy$)
+    ).subscribe(result => {
+      if (result.status === Status.SUCCESS) {
         this._totalUserSavedTracks = result.data.total;
         this._loadedUserSavedTracks = [...this._loadedUserSavedTracks, ...result.data.items];
 
         // Calculate dynamic percentage based on total tracks to be fetched
         const limit = Math.min(this._totalUserSavedTracks, this.MAX_SAVED_TRACKS);
-        const currentPercentage = Math.min(Math.round((this._loadedUserSavedTracks.length / limit) * 100), 99);
+        const currentPercentage = limit > 0
+          ? Math.min(Math.round((this._loadedUserSavedTracks.length / limit) * 100), 99)
+          : 99;
         this.updateProgress('saved_tracks', Status.LOADING, currentPercentage);
 
         const nextOffset = result.data.offset + result.data.limit;
@@ -241,8 +571,8 @@ export class ProcessComponent implements OnInit, OnDestroy {
           this._userSavedTracks$.next(new Success(this._loadedUserSavedTracks));
           this.updateProgress('saved_tracks', Status.SUCCESS, 100);
         }
-      } else if (result.status == Status.ERROR) {
-        this._userSavedTracks$.next(result as any);
+      } else if (result.status === Status.ERROR) {
+        this._userSavedTracks$.next(result);
         this.updateProgress('saved_tracks', Status.ERROR, 0);
       }
     });

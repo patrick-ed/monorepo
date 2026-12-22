@@ -7,10 +7,14 @@ import { UserData } from '../../core/models/spotify.model';
 import { GeneralUtilsService } from '../../core/services/utils/general-utils.service';
 import { CONSTELLATION_PALETTE } from '../../shared/components/constellation-preview/constellation-preview.component';
 import {
+  ArtistGenreEntry,
   EnrichedGenreLink,
   EnrichedGenreNode,
   FORCE_GRAPH_FACTORY,
   GenreGraphComponent,
+  MAX_NODE_VAL,
+  MIN_NODE_VAL,
+  NODE_REL_SIZE,
 } from './genre-graph.component';
 
 interface MockForceGraph {
@@ -186,6 +190,15 @@ describe('GenreGraphComponent', () => {
         uri: '',
         type: 'artist',
       },
+      {
+        id: 'a4',
+        name: 'Beach House',
+        href: '',
+        external_urls: { spotify: '' },
+        uri: '',
+        type: 'artist',
+        genres: ['dream pop'],
+      },
     ],
     genreGraphData: sampleGraphData,
   } as unknown as UserData;
@@ -193,7 +206,8 @@ describe('GenreGraphComponent', () => {
   function configureTestingModule(
     graphData: GenreGraphData | null = sampleGraphData,
     userData: UserData | null = sampleUserData,
-    initialQueryParams: Record<string, string> = {}
+    initialQueryParams: Record<string, string> = {},
+    artistGenres: ArtistGenreEntry[] | null = null
   ): void {
     mockGraph = createMockForceGraph();
     mockFactory = jasmine
@@ -215,6 +229,13 @@ describe('GenreGraphComponent', () => {
             graphData
               ? new Success([graphData])
               : new ResultError('missing genreGraphData')
+          ) as unknown as Success<T[]>;
+        }
+        if (key === 'artistGenres') {
+          return (
+            artistGenres
+              ? new Success(artistGenres)
+              : new ResultError('missing artistGenres')
           ) as unknown as Success<T[]>;
         }
         if (key === 'userData') {
@@ -508,5 +529,247 @@ describe('GenreGraphComponent', () => {
 
     component.clearSelection();
     expect(component.matchingTracks).toEqual([]);
+  });
+
+  it('should scale node val strictly by unique artist occurrences even when degree is equal or lower, and wire val into 3d-force-graph', () => {
+    const graphData: GenreGraphData = {
+      nodes: [
+        { id: 'hub low freq' },
+        { id: 'mid freq' },
+        { id: 'leaf high freq' },
+        { id: 'peer equal deg' },
+        { id: 'unmatched leaf' },
+      ],
+      links: [
+        { source: 'hub low freq', target: 'mid freq', lineWeight: 1 },
+        { source: 'hub low freq', target: 'leaf high freq', lineWeight: 1 },
+        { source: 'hub low freq', target: 'peer equal deg', lineWeight: 1 },
+        { source: 'hub low freq', target: 'unmatched leaf', lineWeight: 1 },
+      ],
+    };
+
+    const artistGenres: ArtistGenreEntry[] = [
+      // hub low freq (degree 4): 1 unique artist
+      { id: 'art-hub-1', name: 'Hub Artist', genres: ['Hub Low Freq'] },
+      // mid freq (degree 1): 3 unique artists (with whitespace/casing + duplicate on same artist)
+      { id: 'art-mid-1', name: 'Mid One', genres: ['  Mid Freq ', 'mid freq'] },
+      { id: 'art-mid-2', name: 'Mid Two', genres: ['MID FREQ'] },
+      { id: 'art-mid-3', name: 'Mid Three', genres: ['mid freq'] },
+      // peer equal deg (degree 1): 2 unique artists
+      { id: 'art-peer-1', name: 'Peer One', genres: ['peer equal deg'] },
+      { id: 'art-peer-2', name: 'Peer Two', genres: ['PEER EQUAL DEG'] },
+      // leaf high freq (degree 1): 6 unique artists
+      { id: 'art-leaf-1', name: 'Leaf One', genres: ['leaf high freq'] },
+      { id: 'art-leaf-2', name: 'Leaf Two', genres: ['Leaf High Freq'] },
+      { id: 'art-leaf-3', name: 'Leaf Three', genres: ['  leaf high freq  '] },
+      { id: 'art-leaf-4', name: 'Leaf Four', genres: ['LEAF HIGH FREQ'] },
+      { id: 'art-leaf-5', name: 'Leaf Five', genres: ['leaf high freq'] },
+      { id: 'art-leaf-6', name: 'Leaf Six', genres: ['leaf high freq'] },
+    ];
+
+    // Duplicate art-mid-1 in userData.topArtists to confirm unique-artist deduplication across sources.
+    const userDataWithDuplicate = {
+      ...sampleUserData,
+      topArtists: [
+        {
+          id: 'art-mid-1',
+          name: 'Mid One',
+          href: '',
+          external_urls: { spotify: '' },
+          uri: '',
+          type: 'artist',
+          genres: ['mid freq'],
+        },
+      ],
+      genreGraphData: graphData,
+    } as unknown as UserData;
+
+    configureTestingModule(graphData, userDataWithDuplicate, {}, artistGenres);
+    fixture = TestBed.createComponent(GenreGraphComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const hubLowFreq = component.nodeMap.get('hub low freq')!;
+    const midFreq = component.nodeMap.get('mid freq')!;
+    const leafHighFreq = component.nodeMap.get('leaf high freq')!;
+    const peerEqualDeg = component.nodeMap.get('peer equal deg')!;
+    const unmatchedLeaf = component.nodeMap.get('unmatched leaf')!;
+
+    expect(hubLowFreq.degree).toBe(4);
+    expect(leafHighFreq.degree).toBe(1);
+    expect(midFreq.degree).toBe(1);
+    expect(peerEqualDeg.degree).toBe(1);
+
+    expect(leafHighFreq.occurrenceCount).toBe(6);
+    expect(midFreq.occurrenceCount).toBe(3);
+    expect(peerEqualDeg.occurrenceCount).toBe(2);
+    expect(hubLowFreq.occurrenceCount).toBe(1);
+    expect(unmatchedLeaf.occurrenceCount).toBe(0);
+
+    // Higher occurrence beats both higher degree (leafHighFreq vs hubLowFreq) and equal degree.
+    expect(leafHighFreq.val).toBeGreaterThan(midFreq.val);
+    expect(midFreq.val).toBeGreaterThan(peerEqualDeg.val);
+    expect(peerEqualDeg.val).toBeGreaterThan(hubLowFreq.val);
+    expect(hubLowFreq.val).toBeGreaterThan(unmatchedLeaf.val);
+    expect(unmatchedLeaf.val).toBeGreaterThanOrEqual(MIN_NODE_VAL);
+    expect(leafHighFreq.val).toBeLessThanOrEqual(MAX_NODE_VAL);
+
+    // Verify 3d-force-graph wiring uses node.val and NODE_REL_SIZE, and label offset tracks sphere radius.
+    expect(mockGraph.nodeRelSize).toHaveBeenCalledWith(NODE_REL_SIZE);
+    expect(mockGraph.nodeThreeObjectExtend).toHaveBeenCalledWith(true);
+    const nodeValAccessor = mockGraph.nodeVal.calls.mostRecent()
+      .args[0] as (node: EnrichedGenreNode) => number;
+    expect(nodeValAccessor(leafHighFreq)).toBe(leafHighFreq.val);
+    expect(nodeValAccessor(hubLowFreq)).toBe(hubLowFreq.val);
+
+    const nodeThreeObjAccessor = mockGraph.nodeThreeObject.calls.mostRecent()
+      .args[0] as (node: EnrichedGenreNode) => { position?: { y: number } };
+    const highFreqSprite = nodeThreeObjAccessor(leafHighFreq);
+    const lowFreqSprite = nodeThreeObjAccessor(hubLowFreq);
+    expect(highFreqSprite.position?.y).toBeCloseTo(
+      -(Math.cbrt(leafHighFreq.val) * NODE_REL_SIZE + 7),
+      5
+    );
+    expect(lowFreqSprite.position?.y).toBeCloseTo(
+      -(Math.cbrt(hubLowFreq.val) * NODE_REL_SIZE + 7),
+      5
+    );
+    expect(highFreqSprite.position!.y).toBeLessThan(lowFreqSprite.position!.y);
+  });
+
+  it('should honor explicit positive finite GenreNode.count and scale sub-linearly within bounds', () => {
+    const graphData: GenreGraphData = {
+      nodes: [
+        { id: 'rare', count: 1 },
+        { id: 'common', count: 10 },
+        { id: 'popular', count: 100 },
+        { id: 'dominant', count: 10000 },
+        { id: 'zero-count-fallback', count: 0 },
+        { id: 'negative-count-ignored', count: -5 },
+        { id: 'nan-count-ignored', count: Number.NaN },
+        { id: 'inf-count-ignored', count: Number.POSITIVE_INFINITY },
+      ],
+      links: [
+        { source: 'rare', target: 'common', lineWeight: 1 },
+        { source: 'rare', target: 'popular', lineWeight: 1 },
+        { source: 'rare', target: 'dominant', lineWeight: 1 },
+      ],
+    };
+
+    const artistGenres: ArtistGenreEntry[] = [
+      // Explicit count: 1 on 'rare' must take precedence over these 5 artist matches.
+      { id: 'r1', name: 'R1', genres: ['rare'] },
+      { id: 'r2', name: 'R2', genres: ['rare'] },
+      { id: 'r3', name: 'R3', genres: ['rare'] },
+      { id: 'r4', name: 'R4', genres: ['rare'] },
+      { id: 'r5', name: 'R5', genres: ['rare'] },
+      // Invalid count: 0 falls back to artistGenres (2 artists).
+      { id: 'z1', name: 'Z1', genres: ['zero-count-fallback'] },
+      { id: 'z2', name: 'Z2', genres: ['zero-count-fallback'] },
+    ];
+
+    configureTestingModule(graphData, null, {}, artistGenres);
+    fixture = TestBed.createComponent(GenreGraphComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const rare = component.nodeMap.get('rare')!;
+    const common = component.nodeMap.get('common')!;
+    const popular = component.nodeMap.get('popular')!;
+    const dominant = component.nodeMap.get('dominant')!;
+    const zeroFallback = component.nodeMap.get('zero-count-fallback')!;
+    const negIgnored = component.nodeMap.get('negative-count-ignored')!;
+    const nanIgnored = component.nodeMap.get('nan-count-ignored')!;
+    const infIgnored = component.nodeMap.get('inf-count-ignored')!;
+
+    expect(rare.occurrenceCount).toBe(1);
+    expect(common.occurrenceCount).toBe(10);
+    expect(popular.occurrenceCount).toBe(100);
+    expect(dominant.occurrenceCount).toBe(10000);
+    expect(zeroFallback.occurrenceCount).toBe(2);
+    expect(negIgnored.occurrenceCount).toBe(0);
+    expect(nanIgnored.occurrenceCount).toBe(0);
+    expect(infIgnored.occurrenceCount).toBe(0);
+
+    // Strictly monotonic in occurrenceCount even though 'rare' has the highest degree (3).
+    expect(dominant.val).toBeGreaterThan(popular.val);
+    expect(popular.val).toBeGreaterThan(common.val);
+    expect(common.val).toBeGreaterThan(zeroFallback.val);
+    expect(zeroFallback.val).toBeGreaterThan(rare.val);
+    expect(rare.val).toBeGreaterThan(negIgnored.val);
+
+    // Bounded within [MIN_NODE_VAL, MAX_NODE_VAL] so huge counts never overwhelm the 3D scene.
+    for (const node of component.nodes) {
+      expect(Number.isFinite(node.val)).toBeTrue();
+      expect(node.val).toBeGreaterThanOrEqual(MIN_NODE_VAL);
+      expect(node.val).toBeLessThanOrEqual(MAX_NODE_VAL);
+    }
+    expect(dominant.val).toBeCloseTo(MAX_NODE_VAL, 5);
+
+    // Sub-linear growth: marginal val increase per occurrence decreases as counts grow.
+    const slope1to10 = (common.val - rare.val) / (10 - 1);
+    const slope10to100 = (popular.val - common.val) / (100 - 10);
+    const slope100to10000 = (dominant.val - popular.val) / (10000 - 100);
+    expect(slope1to10).toBeGreaterThan(slope10to100);
+    expect(slope10to100).toBeGreaterThan(slope100to10000);
+  });
+
+  it('should fall back gracefully to degree (or 1) when artistGenres is empty or has no matches', () => {
+    const graphData: GenreGraphData = {
+      nodes: [
+        { id: 'hub' },
+        { id: 'mid' },
+        { id: 'leaf' },
+        { id: 'leaf-2' },
+        { id: 'isolated' },
+      ],
+      links: [
+        { source: 'hub', target: 'mid', lineWeight: 1 },
+        { source: 'hub', target: 'leaf', lineWeight: 1 },
+        { source: 'hub', target: 'leaf-2', lineWeight: 1 },
+        { source: 'mid', target: 'leaf', lineWeight: 1 },
+      ],
+    };
+
+    configureTestingModule(graphData, null, {}, []);
+    fixture = TestBed.createComponent(GenreGraphComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const hub = component.nodeMap.get('hub')!;
+    const mid = component.nodeMap.get('mid')!;
+    const leaf2 = component.nodeMap.get('leaf-2')!;
+    const isolated = component.nodeMap.get('isolated')!;
+
+    expect(hub.occurrenceCount).toBe(3);
+    expect(mid.occurrenceCount).toBe(2);
+    expect(leaf2.occurrenceCount).toBe(1);
+    expect(isolated.occurrenceCount).toBe(1);
+
+    expect(hub.val).toBeGreaterThan(mid.val);
+    expect(mid.val).toBeGreaterThan(leaf2.val);
+    expect(isolated.val).toBe(MIN_NODE_VAL);
+    for (const node of component.nodes) {
+      expect(Number.isFinite(node.val)).toBeTrue();
+      expect(node.val).toBeGreaterThanOrEqual(MIN_NODE_VAL);
+    }
+
+    // Linkless graph with empty artistGenres still produces positive finite node sizes.
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    configureTestingModule(
+      { nodes: [{ id: 'solo-a' }, { id: 'solo-b' }], links: [] },
+      null,
+      {},
+      []
+    );
+    fixture = TestBed.createComponent(GenreGraphComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(component.nodeMap.get('solo-a')!.occurrenceCount).toBe(1);
+    expect(component.nodeMap.get('solo-a')!.val).toBe(MIN_NODE_VAL);
+    expect(component.nodeMap.get('solo-b')!.occurrenceCount).toBe(1);
+    expect(component.nodeMap.get('solo-b')!.val).toBe(MIN_NODE_VAL);
   });
 });

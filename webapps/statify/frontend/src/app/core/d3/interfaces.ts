@@ -15,6 +15,7 @@ export interface GenreLink {
 
 export interface GenreNode {
     id: string;
+    count?: number;
 }
 
 export interface GenreGraphData {

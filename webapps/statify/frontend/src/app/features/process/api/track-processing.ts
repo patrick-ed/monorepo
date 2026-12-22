@@ -4,6 +4,7 @@ import { ArtistDetails, MultipleArtistDetails, TrackDetails } from "../../../cor
 import { ApiService } from "../../../core/services/spotify/api.service";
 import { Injectable } from "@angular/core";
 import { GenreGraphData, GenreLink, GenreNode } from "../../../core/d3/interfaces";
+import { ArtistGenreQuery } from "../../../core/services/artist-genres.service";
 
 @Injectable({
     providedIn: 'root'
@@ -20,6 +21,29 @@ export class TrackProcessing {
             )
         )
         return artistIds
+    }
+
+    public fetchArtistsByTrackDetails(tracks: TrackDetails[]): ArtistGenreQuery[] {
+        const artistsById = new Map<string, ArtistGenreQuery>();
+
+        for (const trackItem of tracks ?? []) {
+            const artists = trackItem?.track?.artists;
+            if (!Array.isArray(artists)) {
+                continue;
+            }
+
+            for (const artist of artists) {
+                const id = artist?.id?.trim() ?? '';
+                const name = artist?.name?.trim() ?? '';
+                if (!id || !name || artistsById.has(id)) {
+                    continue;
+                }
+
+                artistsById.set(id, { id, name });
+            }
+        }
+
+        return Array.from(artistsById.values());
     }
 
     public fetchArtistDetailsById(
@@ -57,7 +81,9 @@ export class TrackProcessing {
         );
     }
 
-    public condenseGenres(artistDetails: ArtistDetails[]): string[][] {
+    public condenseGenres(
+        artistDetails: ReadonlyArray<{ id?: string; name?: string; genres?: string[] | null }>
+    ): string[][] {
         const genres: string[][] = [];
         for (const artist of artistDetails ?? []) {
             if (Array.isArray(artist?.genres) && artist.genres.length > 1) {
