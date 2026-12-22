@@ -1,9 +1,9 @@
-import { catchError, forkJoin, map, Observable, of, startWith, tap } from "rxjs";
-import { Error, Loading, Result, Status, Success } from "../../../core/models/result.model";
-import { ArtistDetails, MultipleArtistDetails, Paging, TrackDetails } from "../../../core/models/spotify.model";
+import { catchError, forkJoin, map, Observable, of, startWith } from "rxjs";
+import { Error, Loading, Result, Success } from "../../../core/models/result.model";
+import { ArtistDetails, MultipleArtistDetails, TrackDetails } from "../../../core/models/spotify.model";
 import { ApiService } from "../../../core/services/spotify/api.service";
 import { Injectable } from "@angular/core";
-import { GenreGraphData, GenreLink as GenreLink, GenreNode } from "../../../core/d3/interfaces";
+import { GenreGraphData, GenreLink, GenreNode } from "../../../core/d3/interfaces";
 
 @Injectable({
     providedIn: 'root'
@@ -58,65 +58,90 @@ export class TrackProcessing {
     }
 
     public condenseGenres(artistDetails: ArtistDetails[]): string[][] {
-        const genres: string[][] = []
-        artistDetails.forEach(artist => {
-            if (artist.genres.length > 1) {
-                genres.push(artist.genres)
+        const genres: string[][] = [];
+        for (const artist of artistDetails ?? []) {
+            if (Array.isArray(artist?.genres) && artist.genres.length > 1) {
+                genres.push([...artist.genres]);
             }
-
-        })
-        return genres
+        }
+        return genres;
     }
 
     public prepareGenreData(genreGroups: string[][]): GenreGraphData {
-        const genreNodes: GenreNode[] = this.createNodes(genreGroups)
-        const genreLinks: GenreLink[] = this.linkGenres(genreGroups)
+        const genreNodes: GenreNode[] = this.createNodes(genreGroups);
+        const genreLinks: GenreLink[] = this.linkGenres(genreGroups);
 
         return {
             nodes: genreNodes,
             links: genreLinks
-        }
+        };
     }
 
     public linkGenres(genreGroups: string[][]): GenreLink[] {
+        const linkMap = new Map<string, GenreLink>();
 
-        const genreLinks: GenreLink[] = []
-        genreGroups.forEach(genreGroup =>
-            genreLinks.push(...this.connectNodes([], genreGroup))
-        )
-        return genreLinks
+        for (const genreGroup of genreGroups ?? []) {
+            const groupLinks = this.connectNodes([], genreGroup);
+            for (const link of groupLinks) {
+                const [source, target] = this.canonicalizePair(link.source, link.target);
+                const key = `${source}\0${target}`;
+                const existing = linkMap.get(key);
+                if (existing) {
+                    existing.lineWeight += link.lineWeight;
+                } else {
+                    linkMap.set(key, {
+                        source,
+                        target,
+                        lineWeight: link.lineWeight
+                    });
+                }
+            }
+        }
+
+        return Array.from(linkMap.values());
     }
 
     public createNodes(genreGroups: string[][]): GenreNode[] {
-        const genreArr = [...(new Set(genreGroups.flat()))]
+        const genreSet = new Set<string>();
+        for (const group of genreGroups ?? []) {
+            if (Array.isArray(group)) {
+                for (const genre of group) {
+                    genreSet.add(genre);
+                }
+            }
+        }
 
-        return genreArr.map(genreId => ({
+        return Array.from(genreSet, genreId => ({
             id: genreId
         }));
     }
 
-    public connectNodes(genreLinks: GenreLink[] = [], genreGroup: string[]): GenreLink[] {
-        var srcNode = genreGroup.pop()!!;
-        var srcPointer = genreGroup.length - 1;
+    public connectNodes(genreLinks: GenreLink[] = [], genreGroup: string[] = []): GenreLink[] {
+        const result: GenreLink[] = Array.isArray(genreLinks) ? [...genreLinks] : [];
+        if (!Array.isArray(genreGroup) || genreGroup.length < 2) {
+            return result;
+        }
 
-        if (genreGroup.length >= 2) {
-            for (var i = srcPointer; i >= 0; i--) {
+        const uniqueGenres = Array.from(new Set(genreGroup));
+        if (uniqueGenres.length < 2) {
+            return result;
+        }
 
-                var trgNode = genreGroup[i]
-                const link: GenreLink = {
-                    source: srcNode,
-                    target: trgNode,
+        for (let i = 0; i < uniqueGenres.length - 1; i++) {
+            for (let j = i + 1; j < uniqueGenres.length; j++) {
+                const [source, target] = this.canonicalizePair(uniqueGenres[i], uniqueGenres[j]);
+                result.push({
+                    source,
+                    target,
                     lineWeight: 1
-                }
-                genreLinks.push(link)
+                });
             }
         }
 
-        if (genreGroup.length != 1) {
-            this.connectNodes(genreLinks, genreGroup)
-        }
-        return genreLinks
+        return result;
+    }
 
+    private canonicalizePair(a: string, b: string): [string, string] {
+        return a < b ? [a, b] : [b, a];
     }
 }
-
