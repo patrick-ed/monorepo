@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { LinkComponent } from './link.component';
 
@@ -8,7 +9,8 @@ describe('LinkComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [LinkComponent]
+      imports: [LinkComponent],
+      providers: [provideRouter([])],
     })
       .compileComponents();
 
