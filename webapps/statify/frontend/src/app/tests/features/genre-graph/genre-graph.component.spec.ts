@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { GenreGraphComponent } from '../../../features/genre-graph/genre-graph.component';
 
@@ -8,7 +9,8 @@ describe('GenreGraphComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [GenreGraphComponent]
+      imports: [GenreGraphComponent],
+      providers: [provideRouter([])]
     })
     .compileComponents();
 
