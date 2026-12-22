@@ -28,6 +28,8 @@ dependencies {
 
     implementation("com.github.vladimir-bukhtoyarov:bucket4j-core:7.6.0")
     implementation("org.springframework.boot:spring-boot-starter-cache")
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.xerial:sqlite-jdbc:3.47.1.0")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
@@ -71,4 +73,10 @@ tasks.withType<BootRun> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    if (System.getenv("SQLITE_CACHE_PATH").isNullOrBlank()) {
+        environment(
+            "SQLITE_CACHE_PATH",
+            layout.buildDirectory.file("test-data/statify-genres.db").get().asFile.absolutePath
+        )
+    }
 }

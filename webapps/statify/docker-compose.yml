@@ -7,7 +7,7 @@ services:
     networks:
       - shared_network_ref
     depends_on:
-      - statify-backend 
+      - statify-backend
 
   statify-backend:
     build: ./backend
@@ -15,9 +15,15 @@ services:
     container_name: statify-backend
     restart: unless-stopped
     environment:
-      - ENVIRONMENT=${ENVIRONMENT}
-      - APP_URL_FRONTEND=${FRONTEND_URL}
-      - APP_URL_BACKEND=${BACKEND_URL}
+      - ENVIRONMENT=${ENVIRONMENT:-dev}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:4200}
+      - BACKEND_URL=${BACKEND_URL:-http://localhost:8080}
+      - APP_URL_FRONTEND=${FRONTEND_URL:-http://localhost:4200}
+      - APP_URL_BACKEND=${BACKEND_URL:-http://localhost:8080}
+      - SQLITE_CACHE_PATH=/app/data/statify-genres.db
+      - MUSICBRAINZ_USER_AGENT=${MUSICBRAINZ_USER_AGENT:-Statify/1.0 (https://github.com/patrick-ed/monorepo)}
+    volumes:
+      - statify_cache_data:/app/data
     networks:
       - internal_network
       - shared_network_ref
@@ -30,4 +36,4 @@ networks:
     name: shared_network
 
 volumes:
-  template_db_data:
+  statify_cache_data:

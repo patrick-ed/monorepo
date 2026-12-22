@@ -1,12 +1,39 @@
+server:
+  forward-headers-strategy: native
+
 spring:
   application:
     name: template
   autoconfigure:
-    exclude: org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
 
 app:
   metadata:
-    environment: ${ENVIRONMENT}
+    environment: ${ENVIRONMENT:dev}
   url:
-    frontend: ${FRONTEND_URL}
-    backend: ${BACKEND_URL}
+    frontend: ${FRONTEND_URL:http://localhost:4200}
+    backend: ${BACKEND_URL:http://localhost:8080}
+
+statify:
+  cache:
+    sqlite-path: ${SQLITE_CACHE_PATH:./data/statify-genres.db}
+    hit-ttl-days: ${GENRE_CACHE_HIT_TTL_DAYS:30}
+    empty-ttl-days: ${GENRE_CACHE_EMPTY_TTL_DAYS:3}
+  genres:
+    max-batch-size: ${GENRE_MAX_BATCH_SIZE:25}
+    max-genres-per-artist: ${GENRE_MAX_PER_ARTIST:5}
+    min-genres-for-short-circuit: ${GENRE_MIN_SHORT_CIRCUIT:2}
+    musicbrainz:
+      enabled: ${MUSICBRAINZ_ENABLED:true}
+      base-url: ${MUSICBRAINZ_BASE_URL:https://musicbrainz.org/ws/2}
+      user-agent: ${MUSICBRAINZ_USER_AGENT:Statify/1.0 (https://github.com/patrick-ed/monorepo)}
+      requests-per-second: ${MUSICBRAINZ_RPS:1}
+      connect-timeout-ms: ${MUSICBRAINZ_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${MUSICBRAINZ_READ_TIMEOUT_MS:10000}
+  rate-limit:
+    artist-genres:
+      capacity: ${RATE_LIMIT_GENRES_CAPACITY:30}
+      refill-tokens: ${RATE_LIMIT_GENRES_REFILL_TOKENS:15}
+      refill-interval-seconds: ${RATE_LIMIT_GENRES_REFILL_SECONDS:10}

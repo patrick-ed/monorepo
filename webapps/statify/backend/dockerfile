@@ -8,7 +8,9 @@ RUN chmod +x gradlew
 RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew bootJar -x test --no-daemon
 
-# Start Server
-FROM eclipse-temurin:21-jre-alpine
+# Start Server (glibc Jammy runtime for reliable xerial sqlite-jdbc JNI native loading)
+FROM eclipse-temurin:21-jre-jammy
+WORKDIR /app
+RUN mkdir -p /app/data
 COPY --from=builder /workspace/build/libs/*.jar app.jar
 ENTRYPOINT ["java", "-jar", "app.jar"]
