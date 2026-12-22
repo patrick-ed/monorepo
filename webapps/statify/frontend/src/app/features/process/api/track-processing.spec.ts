@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { GenreLink } from '../../../core/d3/interfaces';
-import { ArtistDetails } from '../../../core/models/spotify.model';
+import { Artist, ArtistDetails, TrackDetails } from '../../../core/models/spotify.model';
 import { TrackProcessing } from './track-processing';
 
 function makeArtist(id: string, genres: string[]): ArtistDetails {
@@ -15,6 +15,34 @@ function makeArtist(id: string, genres: string[]): ArtistDetails {
     popularity: 50,
     followers: { total: 1000 },
     images: [],
+  };
+}
+
+function makeTrack(id: string, artists: Array<{ id: string; name: string }>): TrackDetails {
+  return {
+    added_at: '2026-01-01T00:00:00Z',
+    track: {
+      id,
+      name: `Track ${id}`,
+      artists: artists.map(
+        (artist): Artist => ({
+          id: artist.id,
+          name: artist.name,
+          href: `https://api.spotify.com/v1/artists/${artist.id}`,
+          external_urls: { spotify: `https://open.spotify.com/artist/${artist.id}` },
+          uri: `spotify:artist:${artist.id}`,
+          type: 'artist',
+        })
+      ),
+      album: {
+        id: `album-${id}`,
+        name: `Album ${id}`,
+        images: [],
+        release_date: '2026-01-01',
+      },
+      duration_ms: 200000,
+      preview_url: null,
+    },
   };
 }
 
@@ -263,6 +291,72 @@ describe('TrackProcessing', () => {
           (l) => l.source === 'dream pop' && l.target === 'indie rock'
         )?.lineWeight
       ).toBe(2);
+    });
+
+    it('accepts lightweight artist genre entries without requiring full Spotify ArtistDetails fields', () => {
+      const condensed = service.condenseGenres([
+        { id: 'a1', name: 'Radiohead', genres: ['alternative rock', 'art rock'] },
+        { id: 'a2', name: 'Solo Genre', genres: ['ambient'] },
+        { id: 'a3', name: 'No Genres', genres: [] },
+      ]);
+
+      expect(condensed).toEqual([['alternative rock', 'art rock']]);
+    });
+  });
+
+  describe('fetchArtistsByTrackDetails', () => {
+    it('collects unique { id, name } pairs in first-seen order and deduplicates by trimmed id', () => {
+      const tracks = [
+        makeTrack('t1', [
+          { id: ' a1 ', name: ' Radiohead ' },
+          { id: 'a2', name: 'Portishead' },
+        ]),
+        makeTrack('t2', [
+          { id: 'a1', name: 'Radiohead Duplicate' },
+          { id: 'a3', name: 'Massive Attack' },
+          { id: ' a2 ', name: 'Portishead Duplicate' },
+        ]),
+      ];
+
+      expect(service.fetchArtistsByTrackDetails(tracks)).toEqual([
+        { id: 'a1', name: 'Radiohead' },
+        { id: 'a2', name: 'Portishead' },
+        { id: 'a3', name: 'Massive Attack' },
+      ]);
+    });
+
+    it('skips entries with missing or blank id or name and picks up later valid entry for the same id', () => {
+      const tracks = [
+        makeTrack('t1', [
+          { id: '', name: 'No Id' },
+          { id: '   ', name: 'Blank Id' },
+          { id: 'a1', name: '' },
+          { id: 'a2', name: '   ' },
+          { id: undefined as unknown as string, name: 'Undefined Id' },
+          { id: 'a3', name: null as unknown as string },
+        ]),
+        makeTrack('t2', [
+          { id: 'a1', name: 'Recovered Artist' },
+          { id: 'a4', name: 'Daft Punk' },
+        ]),
+      ];
+
+      expect(service.fetchArtistsByTrackDetails(tracks)).toEqual([
+        { id: 'a1', name: 'Recovered Artist' },
+        { id: 'a4', name: 'Daft Punk' },
+      ]);
+    });
+
+    it('handles empty and malformed track entries safely', () => {
+      expect(service.fetchArtistsByTrackDetails([])).toEqual([]);
+      expect(
+        service.fetchArtistsByTrackDetails([
+          null as unknown as TrackDetails,
+          {} as unknown as TrackDetails,
+          { track: { artists: null } } as unknown as TrackDetails,
+          makeTrack('t1', [{ id: 'a1', name: 'Bjork' }]),
+        ])
+      ).toEqual([{ id: 'a1', name: 'Bjork' }]);
     });
   });
 });
